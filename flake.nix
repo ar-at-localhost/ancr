@@ -16,7 +16,9 @@
     forEachSupportedSystem = f:
       lib.genAttrs supportedSystems (
         system:
-          f (let pkg = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package; in {
+          f (let
+            pkg = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package;
+          in {
             inherit pkg self system;
             pkgs = import inputs.nixpkgs {
               inherit system;
@@ -24,7 +26,11 @@
           })
       );
 
-    mkOutputs = {pkg, pkgs, ...}: {
+    mkOutputs = {
+      pkg,
+      pkgs,
+      ...
+    }: {
       default = pkgs.rustPlatform.buildRustPackage {
         pname = pkg.name;
         inherit (pkg) version;
@@ -32,7 +38,7 @@
         cargoLock.lockFile = ./Cargo.lock;
 
         meta = {
-          description = "A p2p Nix binary cache for homelabs.";
+          description = "A Nix binary cache for homelabs.";
           mainProgram = pkg.name;
         };
       };
@@ -41,7 +47,11 @@
     checks = forEachSupportedSystem mkOutputs;
 
     devShells = forEachSupportedSystem (
-      {pkg, pkgs, ...}: {
+      {
+        pkg,
+        pkgs,
+        ...
+      }: {
         default = pkgs.mkShellNoCC {
           packages = with pkgs; [alejandra cargo rustc];
           shellHook = ''
