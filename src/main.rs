@@ -1,6 +1,7 @@
+mod cfg;
+
 use anyhow::{Context, Result};
 use clap::Parser;
-use serde::Deserialize;
 use std::{env, fs, path::PathBuf};
 
 #[derive(Parser, Debug)]
@@ -8,18 +9,6 @@ use std::{env, fs, path::PathBuf};
 struct Args {
   #[arg(short, long, default_value = "~/.config/ancr.toml")]
   config: String,
-}
-
-#[derive(Debug, Deserialize, Default)]
-struct ServerConfig {
-  addr: Option<String>,
-  port: Option<u32>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Config {
-  cache_dir: String,
-  server: Option<ServerConfig>,
 }
 
 fn main() -> Result<()> {
@@ -34,15 +23,21 @@ fn main() -> Result<()> {
 
   let config_path =
     fs::canonicalize(config_path).expect("Error looking for config, does it exist?");
-  let config_content =
-    fs::read_to_string(&config_path).expect("Error loading config file, is it readable!");
-  let config: Config =
-    toml::from_str::<Config>(&config_content).context("Error parsing config file!")?;
+
+  let cfg = cfg::Cfg::new(
+    config_path
+      .to_str()
+      .context("Error loading config!")
+      .unwrap(),
+  )
+  .context("Error loading config!")
+  .unwrap();
+
   println!("> ancr");
   println!("> Config: {}", config_path.display());
-  println!("> Cache directory: {}", config.cache_dir);
+  println!("> Cache directory: {}", cfg.cache_dir);
 
-  let server = config.server.unwrap_or_default();
+  let server = cfg.server.unwrap_or_default();
   let addr = server.addr.unwrap_or("127.0.0.1".to_string());
   let port = server.port.unwrap_or(8080);
   println!("> Server Address: {}", addr);
