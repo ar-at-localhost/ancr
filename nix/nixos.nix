@@ -1,0 +1,87 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}: let
+  inherit (lib) mkDefault mkEnableOption mkIf mkOption;
+
+  pkg = pkgs.callPackage ./pkg.nix {};
+  toml = pkgs.formats.toml {};
+  cfg = config.services.ancr;
+  providedConfig = cfg.config;
+  fileName = "ancr.toml";
+  configPath = "/etc/${fileName}";
+  defaultP2PPort = 10000;
+  defaultAddr = "0.0.0.0";
+  defaultPort = 10001;
+
+  finalConfig =
+    providedConfig
+    // {
+      p2p =
+        (providedConfig.p2p or {})
+        // {
+          port = providedConfig.p2p.port or defaultP2PPort;
+        };
+      server =
+        (providedConfig.server or {})
+        // {
+          addr = providedConfig.server.addr or defaultAddr;
+          port = providedConfig.server.port or defaultPort;
+        };
+    };
+
+  builtConfig = toml.generate fileName finalConfig;
+in {
+  options.services.ancr = {
+    enable = mkEnableOption "ancr Nix cache for homelabs.";
+
+    config = mkOption {
+      inherit (toml) type;
+      description = "Configuration (written to ${configPath})";
+      default = {};
+    };
+  };
+
+  config = mkIf cfg.enable {
+    environment.etc."${fileName}".source = builtConfig;
+
+    nix.settings = {
+      substituters = ["http://localhost:${toString finalConfig.server.port}"]; # always use localhost
+    };
+
+    networking.firewall.allowedTCPPorts = [finalConfig.p2p.port finalConfig.server.port];
+    networking.firewall.allowedUDPPorts = [5353];
+
+    systemd.services.ancr = let
+      dep = "network-online.target";
+    in {
+      wantedBy = mkDefault ["multi-user.target"];
+      wants = mkDefault [dep];
+      after = mkDefault [dep];
+      restartTriggers = [builtConfig];
+
+      serviceConfig = {
+        Type = "simple";
+        ExecStart = "${pkg}/bin/ancr";
+      };
+    };
+
+    warnings = let
+      base = "services.ancr.config";
+    in
+      (
+        lib.optional (!(providedConfig ? p2p))
+        "`${base}.p2p.port` is not set, default ${toString defaultP2PPort} will be used. Consider setting explicitly."
+      )
+      ++ (
+        lib.optional (!(providedConfig ? server.addr))
+        "`${base}.server.addr` is not set, default ${defaultAddr} will be used. Consider setting explicitly."
+      )
+      ++ (
+        lib.optional (!(providedConfig ? server.port))
+        "`${base}.server.port` is not set, default ${toString defaultPort} will be used. Consider setting explicitly."
+      );
+  };
+}

@@ -30,7 +30,7 @@
       pkg,
       pkgs,
       ...
-    }: {
+    }: let
       default = pkgs.rustPlatform.buildRustPackage {
         pname = pkg.name;
         inherit (pkg) version;
@@ -41,6 +41,15 @@
           description = "A Nix binary cache for homelabs.";
           mainProgram = pkg.name;
         };
+      };
+    in {
+      inherit default;
+
+      docker = pkgs.dockerTools.buildLayeredImage {
+        inherit (pkg) name;
+        tag = pkg.version;
+        contents = with pkgs; [(writeTextDir "/etc/ancr.toml" "") cacert];
+        config.Cmd = ["${default}/bin/${pkg.name}" "--config" "/etc/ancr.toml"];
       };
     };
   in {
@@ -62,6 +71,7 @@
     );
 
     formatter = forEachSupportedSystem ({pkgs, ...}: pkgs.alejandra);
+    nixosModules.default = ./nix/nixos.nix;
     packages = forEachSupportedSystem mkOutputs;
   };
 }
