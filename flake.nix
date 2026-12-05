@@ -53,7 +53,7 @@
         ...
       }: {
         default = pkgs.mkShellNoCC {
-          packages = with pkgs; [alejandra cargo rustc];
+          packages = with pkgs; [alejandra cargo rustc rustfmt];
           shellHook = ''
             echo "> ${pkg.name}@${pkg.version}"
           '';
@@ -61,6 +61,7 @@
       }
     );
 
+    formatter = forEachSupportedSystem ({pkgs, ...}: pkgs.alejandra);
     packages = forEachSupportedSystem mkOutputs;
   };
 }
