@@ -52,8 +52,8 @@
         pkgs,
         ...
       }: {
-        default = pkgs.mkShellNoCC {
-          packages = with pkgs; [alejandra cargo rustc rustfmt];
+        default = pkgs.mkShell {
+          packages = with pkgs; [alejandra cargo rust-analyzer rustc rustfmt];
           shellHook = ''
             echo "> ${pkg.name}@${pkg.version}"
           '';
