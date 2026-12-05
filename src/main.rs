@@ -1,47 +1,50 @@
 mod cfg;
+mod p2p;
+mod server;
+mod utils;
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use std::{env, fs, path::PathBuf};
+use std::fs;
+use tracing::{Instrument, info_span};
+
+use crate::{
+  p2p::{P2P, PeerRegistry},
+  server::Srv,
+  utils::init_logging,
+};
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about=None)]
 struct Args {
-  #[arg(short, long, default_value = "~/.config/ancr.toml")]
-  config: String,
+  #[arg(short, long)]
+  config: Option<String>,
 }
 
-fn main() -> Result<()> {
+#[tokio::main]
+async fn main() -> Result<()> {
   let args = Args::parse();
 
-  let config_path = if args.config.starts_with('~') {
-    let home = env::var_os("HOME").expect("Error finding home directory.");
-    PathBuf::from(home).join(&args.config[2..])
-  } else {
-    PathBuf::from(args.config)
-  };
+  let config_path = args.config.as_ref().map(|p| {
+    fs::canonicalize(p)
+      .ok()
+      .and_then(|c| c.to_str().map(String::from))
+      .unwrap_or_else(|| p.clone())
+  });
 
-  let config_path =
-    fs::canonicalize(config_path).expect("Error looking for config, does it exist?");
-
-  let cfg = cfg::Cfg::new(
-    config_path
-      .to_str()
-      .context("Error loading config!")
-      .unwrap(),
-  )
-  .context("Error loading config!")
-  .unwrap();
+  let cfg = cfg::Cfg::new(config_path.as_deref())
+    .context("Error loading config!")
+    .unwrap();
 
   println!("> ancr");
-  println!("> Config: {}", config_path.display());
-  println!("> Cache directory: {}", cfg.cache_dir);
-
-  let server = cfg.server.unwrap_or_default();
-  let addr = server.addr.unwrap_or("127.0.0.1".to_string());
-  let port = server.port.unwrap_or(8080);
-  println!("> Server Address: {}", addr);
-  println!("> Server Port: {}", port);
-
+  init_logging();
+  let registry = PeerRegistry::new();
+  let srv = Srv::new(cfg.clone(), registry.clone());
+  let _ = tokio::join!(
+    P2P::new(cfg.clone(), registry.clone())
+      .run()
+      .instrument(info_span!("p2p")),
+    srv.run().instrument(info_span!("http"))
+  );
   Ok(())
 }
