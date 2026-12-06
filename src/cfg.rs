@@ -6,7 +6,7 @@ use serde::Deserialize;
 pub struct ServerConfig {
   pub addr: String,
   pub port: u16,
-  pub store: Option<String>,
+  pub store: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -39,7 +39,8 @@ impl Cfg {
       )
       .set_default("p2p.port", 10000)?
       .set_default("server.addr", "0.0.0.0")?
-      .set_default("server.port", 10001)?;
+      .set_default("server.port", 10001)?
+      .set_default("server.store", "/var/lib/ancr/store")?;
 
     config_builder
       .build()

@@ -1,5 +1,3 @@
-use std::{fs::DirBuilder, os::unix::fs::DirBuilderExt, sync::Arc};
-
 use crate::{cfg::Cfg, p2p::PeerRegistry};
 use axum::{
   Router,
@@ -14,6 +12,7 @@ use hyper_util::{
   rt::TokioExecutor,
 };
 use libp2p::PeerId;
+use std::sync::Arc;
 use tower::service_fn;
 use tower_http::services::ServeDir;
 use tracing::info;
@@ -22,7 +21,7 @@ use tracing::info;
 pub struct Srv {
   address: String,
   client: Client<HttpConnector, Body>,
-  store: Option<String>,
+  store: String,
   peers: PeerRegistry,
 }
 
@@ -43,23 +42,10 @@ impl Srv {
     let srv = Arc::new(self.clone());
     let listener = tokio::net::TcpListener::bind(&self.address).await.unwrap();
     let store = self.store.clone();
-    let temp_store = "/tmp/ancr/store".to_string();
-
-    let dir = match store.clone() {
-      Some(path) => path.to_string(),
-      None => match DirBuilder::new()
-        .mode(0o700)
-        .recursive(true)
-        .create(temp_store.clone())
-      {
-        Ok(()) => temp_store,
-        Err(e) => return Err(e),
-      },
-    };
 
     let app = Router::new().nest_service(
       "/store",
-      ServeDir::new(dir).not_found_service(service_fn(move |req| {
+      ServeDir::new(store).not_found_service(service_fn(move |req| {
         let srv = srv.clone();
         handle_store(req, srv.clone())
       })),
@@ -120,13 +106,6 @@ async fn handle_store(
         Ok(c) => c.to_bytes(),
         Err(_) => continue,
       };
-
-      let p = path.to_owned();
-      let b = bytes.clone();
-
-      if srv.store.is_some() && p.starts_with("/store") {
-        std::thread::spawn(|| std::fs::write(p, b));
-      }
 
       return Ok(Response::from_parts(parts, Body::new(Full::new(bytes))));
     }

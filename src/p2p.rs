@@ -22,7 +22,6 @@ pub struct P2PReq {}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct P2PRep {
   port: u16,
-  store: bool,
 }
 
 enum P2PEvent {
@@ -61,7 +60,6 @@ pub struct Peer {
   pub address: Option<SocketAddrV4>,
   pub status: PeerStatus,
   pub last_seen: SystemTime,
-  pub has_store: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -87,17 +85,14 @@ impl PeerRegistry {
       return Vec::from([]);
     };
 
-    let mut peers: Vec<Peer> = self
+    self
       .peers
       .read()
       .unwrap()
       .values()
       .filter(|p| p.id != self_id && Some(p.id) != omit && p.status == PeerStatus::Online)
       .cloned()
-      .collect();
-
-    peers.sort_by_key(|p| !p.has_store);
-    peers
+      .collect()
   }
 
   pub fn peer_in(&mut self, id: PeerId) -> Peer {
@@ -115,7 +110,6 @@ impl PeerRegistry {
           status: PeerStatus::Offline,
           last_seen: now,
           address: None,
-          has_store: false,
         };
 
         peers.insert(id, peer.clone());
@@ -137,13 +131,12 @@ impl PeerRegistry {
   }
 
   // configure peej
-  pub fn peer_cnfg(&mut self, id: &PeerId, addr: Option<SocketAddrV4>, store: Option<bool>) {
+  pub fn peer_cnfg(&mut self, id: &PeerId, addr: Option<SocketAddrV4>) {
     let mut peers = self.peers.write().unwrap();
 
     match peers.get_mut(&id) {
       Some(peer) => {
         peer.address = addr;
-        peer.has_store = store.unwrap();
 
         peer.status = if addr.clone().unwrap().port() != 0 {
           PeerStatus::Online
@@ -235,16 +228,13 @@ impl P2P {
               channel,
               P2PRep {
                 port: self.cfg.server.port,
-                store: self.cfg.server.store.is_some(),
               },
             );
           }
           request_response::Message::Response { response, .. } => {
             if let Some(ip) = ips.get(&peer) {
               let http = SocketAddrV4::new(*ip, response.port);
-              self
-                .registry
-                .peer_cnfg(&peer, Some(http), Some(response.store));
+              self.registry.peer_cnfg(&peer, Some(http));
               println!("~ {peer}@{http}")
             }
           }
