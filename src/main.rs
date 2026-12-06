@@ -1,6 +1,7 @@
 mod cfg;
 mod p2p;
 mod server;
+mod store;
 mod utils;
 
 use anyhow::{Context, Result};
@@ -11,6 +12,7 @@ use tracing::{Instrument, info_span};
 use crate::{
   p2p::{P2P, PeerRegistry},
   server::Srv,
+  store::init,
   utils::init_logging,
 };
 
@@ -38,13 +40,16 @@ async fn main() -> Result<()> {
 
   println!("> ancr");
   init_logging();
+  _ = init(cfg.server.store.as_str())?;
   let registry = PeerRegistry::new();
   let srv = Srv::new(cfg.clone(), registry.clone());
+
   let _ = tokio::join!(
     P2P::new(cfg.clone(), registry.clone())
       .run()
       .instrument(info_span!("p2p")),
     srv.run().instrument(info_span!("http"))
   );
+
   Ok(())
 }
