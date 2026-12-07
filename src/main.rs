@@ -40,7 +40,7 @@ async fn main() -> Result<()> {
 
   println!("> ancr");
   init_logging();
-  _ = init(cfg.server.store.as_str())?;
+  _ = init(cfg.cache.store.as_str())?;
   let registry = PeerRegistry::new();
   let srv = Srv::new(cfg.clone(), registry.clone());
 

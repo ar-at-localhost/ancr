@@ -1,7 +1,79 @@
 # ancr
 
-A binary cache server designed for your homelab. The project is still in its early stages, so stay
-tuned — or feel free to contribute!
+A binary cache server designed for your homelab. It enables your fleet of NixOS machines to share a
+binary cache over the LAN.
+
+> [!IMPORTANT]
+> **ancr** is an experimental project I started to get my hands dirty with Rust while still building
+> something useful. It isn't generated using an LLM, and legitimate AI usage is limited to research
+> only. The project is also in its early stages. Therefore, you should expect rapid and potentially
+> breaking changes, and not everything will be optimal. If you would like to contribute, feel free
+> to open a PR.
+
+## Features
+
+### Implemented
+
+- ✅ Serve `/nix/store` over HTTP.
+  - ✅ Compress binaries to save space and speed up subsequent transfers.
+  - ✅ Store served binaries at a specified location, enabling faster subsequent transfers and
+  retaining a local copy.
+- ✅ Automatically discover machines on the same LAN segment.
+
+### Roadmap
+
+- [ ] Push local paths to any server in the fleet.
+- [ ] Clean up existing binaries (aka. garbage collection).
+- [ ] Remote upstreams (aka. pull-through).
+
+## Usage
+
+**ancr** is distributed as a NixOS module. Add it to your flake inputs and import the module
+into your NixOS configuration.
+
+The following is an example using a NixOS flake:
+
+```nix
+{
+  inputs = {
+    # ... rest of your inputs
+
+    ancr = {
+      url = "github:ar-at-localhost/ancr";
+      inputs.nixpkgs.follows = "nixpkgs"; # Optional: follow your nixpkgs input
+    };
+  };
+
+  outputs = { nixpkgs, ancr, ... }: {
+    nixosConfigurations.your-host = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+
+      modules = [
+        # ... rest of your modules
+
+        ancr.nixosModules.default
+
+        {
+          services.ancr = {
+            enable = true;
+
+            config = {
+              p2p = {
+                port = 3001;
+              };
+
+              server = {
+                host = "0.0.0.0";
+                port = 3002;
+              };
+            };
+          };
+        }
+      ];
+    };
+  };
+}
+```
 
 ## License
 

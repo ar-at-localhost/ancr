@@ -4,3 +4,11 @@ port = 10051
 [server]
 addr = "0.0.0.0"
 port = 10052
+
+[cache]
+store = "/var/lib/ancr/store" # where to find existing binaries, or keep new (in-case `cache.write` is true)
+write = true                  # whether to keep served binaries to `cache.store`
+
+[cache.compression]
+algo = "xz"    # nar compression algorithm (xz only)
+level = "best" # nar compression level (best | fastest)

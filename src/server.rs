@@ -1,9 +1,18 @@
-use crate::{cfg::Cfg, p2p::PeerRegistry};
+use crate::{
+  cfg::Cfg,
+  p2p::PeerRegistry,
+  store::{
+    base::NarCompression,
+    nar::{Nar, Nars},
+    narinfo::NarInfo,
+  },
+};
+use anyhow::Result;
 use axum::{
   Router,
   body::Body,
   extract::Request,
-  http::{HeaderValue, Response, StatusCode},
+  http::{HeaderValue, Response, StatusCode, header},
   response::IntoResponse,
 };
 use http_body_util::{BodyExt, Full};
@@ -17,24 +26,30 @@ use tower::service_fn;
 use tower_http::services::ServeDir;
 use tracing::info;
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Srv {
   address: String,
   client: Client<HttpConnector, Body>,
-  store: String,
+  compression: NarCompression,
+  nars: Nars,
   peers: PeerRegistry,
+  store: String,
+  write: bool,
 }
 
 impl Srv {
   pub fn new(cfg: Cfg, peers: PeerRegistry) -> Self {
-    let addr = cfg.server.addr.clone();
+    let addr = cfg.server.host.clone();
     let port = cfg.server.port;
 
     Self {
       address: format!("{}:{}", addr, port),
       client: Client::builder(TokioExecutor::new()).build_http(),
-      store: cfg.server.store,
+      compression: cfg.cache.compression,
+      nars: Nars::default(),
       peers,
+      store: cfg.cache.store,
+      write: cfg.cache.write.unwrap(),
     }
   }
 
@@ -59,7 +74,7 @@ impl Srv {
 async fn handle_store(
   req: Request<Body>,
   srv: Arc<Srv>,
-) -> Result<Response<Body>, std::convert::Infallible> {
+) -> core::result::Result<Response<Body>, std::convert::Infallible> {
   const CALLER: &str = "x-peer-id";
 
   let caller: Option<PeerId> = req
@@ -71,45 +86,131 @@ async fn handle_store(
   let self_id = srv.peers.self_id().unwrap().to_string();
   let online = srv.peers.online(caller);
   let (mut parts, _) = req.into_parts();
+  let path = parts
+    .uri
+    .path_and_query()
+    .map(|p| p.as_str())
+    .unwrap_or("/")
+    .to_owned();
 
-  for peer in online {
-    let path = parts
-      .uri
-      .path_and_query()
-      .map(|p| p.as_str())
-      .unwrap_or("/")
-      .to_owned();
+  let self_serve = match path.clone() {
+    p if p.ends_with(".narinfo") => NarInfo::resolve(
+      format!("/nix/store{}", p.strip_suffix(".narinfo").unwrap_or(&p)),
+      Some(srv.compression.algo.clone()),
+      Some(srv.store.clone()),
+    )
+    .and_then(|res| {
+      if srv.write {
+        res.write();
+      }
+      Ok(res.to_str())
+    })
+    .map(|i| {
+      (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/x-nix-narinfo")],
+        i.unwrap(),
+      )
+        .into_response()
+    })
+    .or_else(|e| {
+      let _ = dbg!(e);
+      Err(not_found())
+    }),
 
-    let uri = format!("http://{}/store{}", peer.address.unwrap(), path);
+    p if p.ends_with(format!(".nar.{}", srv.compression.algorithm()).as_str()) => Nar::resolve(
+      format!(
+        "/nix/store{}",
+        p.strip_suffix(format!(".nar.{}", srv.compression.algorithm()).as_str())
+          .unwrap_or(&p)
+          .replace("/nar", "")
+      ),
+      Some(srv.compression.clone()),
+      Some(srv.store.clone()),
+    )
+    .map(|res| {
+      let key = res.store_path.clone();
+      let nar = Arc::new(res);
+      let stream = nar.stream();
 
-    parts.uri = match uri.parse() {
-      Ok(uri) => uri,
-      Err(_) => continue,
-    };
+      if srv.write {
+        info!(key, "Storing NAR");
+        srv.nars.write().unwrap().insert(key.clone(), nar.clone());
+        let nars = srv.nars.clone();
+        let sp = nar.job.path();
 
-    let _ = parts.headers.insert(
-      CALLER,
-      HeaderValue::from_str(self_id.clone().as_str()).unwrap(),
-    );
+        tokio::task::spawn_blocking(move || {
+          info!(sp, "Creating NAR write job.");
+          let _ = nar.write();
+          nars.write().unwrap().remove(&key);
+        });
+      }
 
-    let req = Request::from_parts(parts.clone(), Body::empty());
+      stream
+    })
+    .map(|i| {
+      if i.is_some() {
+        (
+          StatusCode::OK,
+          [(header::CONTENT_TYPE, "text/x-nix-nar")],
+          Body::from_stream(i.unwrap()),
+        )
+          .into_response()
+      } else {
+        not_found()
+      }
+    })
+    .or_else(|e| {
+      let _ = dbg!(e);
+      Err(not_found())
+    }),
+    _ => Err(not_found()),
+  };
 
-    let ok = match srv.client.request(req).await {
-      Ok(response) => response,
-      Err(_) => continue,
-    };
+  if let Ok(resp) = self_serve {
+    return Ok(resp);
+  } else {
+    let _ = dbg!(self_serve);
+  }
 
-    if ok.status().is_success() {
-      let (parts, body) = ok.into_parts();
+  if caller.is_none() {
+    for peer in online {
+      let path = path.clone();
+      let uri = format!("http://{}/store{}", peer.address.unwrap(), path);
 
-      let bytes = match body.collect().await {
-        Ok(c) => c.to_bytes(),
+      parts.uri = match uri.parse() {
+        Ok(uri) => uri,
         Err(_) => continue,
       };
 
-      return Ok(Response::from_parts(parts, Body::new(Full::new(bytes))));
+      let _ = parts.headers.insert(
+        CALLER,
+        HeaderValue::from_str(self_id.clone().as_str()).unwrap(),
+      );
+
+      let req = Request::from_parts(parts.clone(), Body::empty());
+
+      let ok = match srv.client.request(req).await {
+        Ok(response) => response,
+        Err(_) => continue,
+      };
+
+      if ok.status().is_success() {
+        let (parts, body) = ok.into_parts();
+
+        let bytes = match body.collect().await {
+          Ok(c) => c.to_bytes(),
+          Err(_) => continue,
+        };
+
+        return Ok(Response::from_parts(parts, Body::new(Full::new(bytes))));
+      }
     }
   }
 
-  Ok(StatusCode::NOT_FOUND.into_response())
+  Ok(not_found())
+}
+
+fn not_found() -> Response<Body> {
+  StatusCode::NOT_FOUND.into_response()
 }
