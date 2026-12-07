@@ -1,11 +1,12 @@
-use std::path::Path;
-
-use anyhow::{Context, Ok, Result};
+pub mod nars;
+pub mod utils;
 
 use crate::utils::{ensure_dir, ensure_file};
+use anyhow::{Context, Ok, Result};
+use std::path::Path;
 
 pub fn init(dir: &str) -> Result<&str> {
-  ensure_dir(Path::new(dir))?;
+  ensure_dir(Path::new(dir)).context("Unable to create store.")?;
 
   ensure_file(
     Path::new(format!("{}/nix-cache-info", dir).as_str()),
