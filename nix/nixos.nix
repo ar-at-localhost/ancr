@@ -13,7 +13,7 @@
   fileName = "ancr.toml";
   configPath = "/etc/${fileName}";
   defaultP2PPort = 10000;
-  defaultAddr = "0.0.0.0";
+  defaultHost = "0.0.0.0";
   defaultPort = 10001;
 
   finalConfig =
@@ -27,7 +27,7 @@
       server =
         (providedConfig.server or {})
         // {
-          addr = providedConfig.server.addr or defaultAddr;
+          host = providedConfig.server.host or defaultHost;
           port = providedConfig.server.port or defaultPort;
         };
     };
@@ -76,8 +76,8 @@ in {
         "`${base}.p2p.port` is not set, default ${toString defaultP2PPort} will be used. Consider setting explicitly."
       )
       ++ (
-        lib.optional (!(providedConfig ? server.addr))
-        "`${base}.server.addr` is not set, default ${defaultAddr} will be used. Consider setting explicitly."
+        lib.optional (!(providedConfig ? server.host))
+        "`${base}.server.host` is not set, default ${defaultHost} will be used. Consider setting explicitly."
       )
       ++ (
         lib.optional (!(providedConfig ? server.port))
