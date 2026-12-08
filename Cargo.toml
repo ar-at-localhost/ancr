@@ -5,9 +5,12 @@ edition = "2024"
 
 [dependencies]
 anyhow = "1.0.105"
+async-compression = { version = "0.4.54", features = ["tokio", "xz"] }
 axum = "0.8.9"
+bytes = "1.12.2"
 clap = { version = "4.6.10", features = ["derive"] }
 config = "0.15.27"
+futures = "0.3.34"
 http-body-util = "0.1.5"
 hyper-util = { version = "0.1.21", features = [
   "client-legacy",
@@ -27,6 +30,7 @@ libp2p = { version = "0.56.0", features = [
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.155"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+tokio-util = { version = "0.7.20", features = ["io-util", "rt"] }
 toml = "1.2.3"
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["fs"] }

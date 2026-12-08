@@ -1,16 +1,24 @@
 use std::{
   collections::HashMap,
-  fs,
+  fs::{self, OpenOptions},
+  io::{Cursor, Write},
   path::Path,
   process::Command,
-  sync::{Arc, RwLock},
+  sync::{
+    Arc, Mutex, RwLock,
+    atomic::{AtomicUsize, Ordering},
+  },
   thread,
 };
 
 use anyhow::{Context, Result, anyhow};
-use libp2p::bytes;
+use async_compression::tokio::bufread::XzEncoder;
+use bytes::Bytes;
+use futures::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
 use serde_json::from_str;
+use tokio_util::io::ReaderStream;
+use tracing::info;
 
 use crate::{cfg::Compression, store::utils::store_path_parts};
 
@@ -153,7 +161,7 @@ pub struct NixPathInfo {
 }
 
 pub struct Nar {
-  _bytes: Vec<u8>,
+  job: Arc<Mutex<NarWriteJob>>,
   pub compression: Option<Compression>,
   pub store_path: String,
   pub local_store: Option<String>,
@@ -176,54 +184,168 @@ impl Nar {
       return Err(anyhow!("Error obtaining path info."));
     }
 
+    let bytes: NarWriteStream = match compression.clone().unwrap() {
+      Compression::XZ => ReaderStream::new(XzEncoder::new(Cursor::new(cmd.stdout))).boxed(),
+    };
+
     return Ok(Nar {
-      compression,
-      _bytes: cmd.stdout,
+      compression: compression.clone(),
+      job: Arc::new(Mutex::new(NarWriteJob::from_stream(
+        format!(
+          "{}.nar.{}",
+          path.replace("/nix/store", local_store.clone().unwrap().as_str()),
+          compression.clone().unwrap().ext()
+        ),
+        bytes,
+      ))),
       local_store,
       store_path: path,
     });
   }
 
-  pub fn bytes(&self) -> Vec<u8> {
-    self._bytes.clone()
+  pub fn stream(&self) -> Option<NarWriteStream> {
+    self.job.lock().unwrap().stream()
   }
 
-  pub fn create_write_job(&self) -> NarWriteJob {
-    let b = self.bytes();
-    let size = b.len();
+  pub fn write(&self) -> Result<&NarWriteJob> {
+    let result = self.job.lock().unwrap().write();
 
-    NarWriteJob {
-      _bytes: b,
-      size,
-      status: NarWriteStatus::Pending,
-      written: 0,
+    if let Err(e) = &result {
+      info!("Error writing NAR {:#}.", e);
     }
+
+    result
   }
 }
 
-#[derive(Clone, Debug)]
+pub type NarWriteStream = futures::stream::BoxStream<'static, std::io::Result<Bytes>>;
+
 pub enum NarWriteStatus {
   Done,
   Failed,
   Pending,
 }
 
-#[derive(Clone, Debug)]
 pub struct NarWriteJob {
-  _bytes: Vec<u8>,
-  size: usize,
-  status: NarWriteStatus,
-  written: usize,
+  _stream: Mutex<Option<NarWriteStream>>,
+  _bytes: Arc<RwLock<Vec<u8>>>,
+  _path: String,
+  size: Arc<AtomicUsize>,
+  status: Arc<Mutex<NarWriteStatus>>,
+  written: Arc<AtomicUsize>,
 }
 
 impl NarWriteJob {
+  pub fn from_stream(path: String, stream: NarWriteStream) -> Self {
+    Self {
+      _bytes: Arc::default(),
+      _path: path,
+      _stream: Mutex::new(Some(stream)),
+      size: Arc::new(AtomicUsize::new(0)),
+      status: Arc::new(Mutex::new(NarWriteStatus::Pending)),
+      written: Arc::new(AtomicUsize::new(0)),
+    }
+  }
+
+  pub fn stream(&self) -> Option<NarWriteStream> {
+    let inner = self._stream.lock().unwrap().take()?;
+    let bytes = self._bytes.clone();
+    let bytes_end = self._bytes.clone();
+    let size = self.size.clone();
+    let status = self.status.clone();
+    let status_end = self.status.clone();
+    let written = self.written.clone();
+
+    Some(
+      inner
+        .inspect(move |n| {
+          match n {
+            Ok(b) => {
+              bytes.write().unwrap().extend_from_slice(b);
+              written.fetch_add(b.len(), Ordering::Relaxed);
+            }
+            Err(_) => {
+              *status.lock().unwrap() = NarWriteStatus::Failed;
+            }
+          };
+        })
+        .chain(
+          stream::once(async move {
+            let mut s = status_end.lock().unwrap();
+            size.store(bytes_end.read().unwrap().len(), Ordering::Relaxed);
+
+            if !matches!(*s, NarWriteStatus::Failed) {
+              *s = NarWriteStatus::Done;
+            }
+          })
+          .filter_map(|_| async { None::<std::io::Result<Bytes>> }),
+        )
+        .boxed(),
+    )
+  }
+
   pub fn write(&self) -> Result<&Self> {
-    Ok(&self)
+    let mut written = 0;
+    let path = self.path();
+
+    let mut out = OpenOptions::new()
+      .write(true)
+      .create(true)
+      .open(&path)
+      .context(format!("Error opening file {path}"))?;
+
+    loop {
+      let bytes = self._bytes.clone();
+
+      let (done, failed) = {
+        let s = self.status.lock().unwrap();
+        (
+          matches!(*s, NarWriteStatus::Done),
+          matches!(*s, NarWriteStatus::Failed),
+        )
+      };
+
+      let chunk: Vec<u8> = {
+        let buf = bytes.read().unwrap();
+        if buf.len() > written {
+          buf[written..].to_vec()
+        } else {
+          Vec::new()
+        }
+      };
+
+      if !chunk.is_empty() {
+        dbg!("Chunk:", chunk.len());
+        out.write_all(&chunk)?;
+        written += chunk.len();
+        continue;
+      }
+
+      if failed {
+        anyhow::bail!("Stream failed after {written} bytes ({path}).");
+      }
+
+      if done {
+        break;
+      }
+
+      dbg!("Empty Chunk");
+      std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    out
+      .flush()
+      .context(format!("Error flushing {path}!"))
+      .map(move |_| self)
   }
 
   pub fn bytes(&self) -> Vec<u8> {
-    self._bytes.clone()
+    self._bytes.clone().read().unwrap().to_vec()
+  }
+
+  pub fn path(&self) -> String {
+    self._path.clone()
   }
 }
 
-pub type NarWrites = Arc<RwLock<HashMap<String, Arc<NarWriteJob>>>>;
+pub type Nars = Arc<RwLock<HashMap<String, Arc<Nar>>>>;

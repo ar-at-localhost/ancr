@@ -1,7 +1,7 @@
 use crate::{
   cfg::{Cfg, Compression},
   p2p::PeerRegistry,
-  store::nars::{Nar, NarInfo, NarWrites},
+  store::nars::{Nar, NarInfo, Nars},
 };
 use anyhow::Result;
 use axum::{
@@ -17,17 +17,17 @@ use hyper_util::{
   rt::TokioExecutor,
 };
 use libp2p::PeerId;
-use std::sync::Arc;
+use std::{sync::Arc, thread};
 use tower::service_fn;
 use tower_http::services::ServeDir;
 use tracing::info;
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Srv {
   address: String,
   client: Client<HttpConnector, Body>,
   compression: Compression,
-  nar_writes: NarWrites,
+  nars: Nars,
   peers: PeerRegistry,
   store: String,
   write: bool,
@@ -42,7 +42,7 @@ impl Srv {
       address: format!("{}:{}", addr, port),
       client: Client::builder(TokioExecutor::new()).build_http(),
       compression: cfg.cache.compression,
-      nar_writes: NarWrites::default(),
+      nars: Nars::default(),
       peers,
       store: cfg.cache.store,
       write: cfg.cache.write.unwrap(),
@@ -123,32 +123,31 @@ async fn handle_store(
       if srv.write {
         info!(res.store_path, "Storing NAR");
 
-        if let Ok(jobs) = srv.nar_writes.try_read() {
-          if let Some(job) = jobs.get(&res.store_path) {
-            info!(res.store_path, "NAR write job exists.");
-            return Ok(job.clone().bytes());
-          }
-        }
+        if let Ok(mut jobs) = srv.nars.try_write() {
+          let nar = res.job.clone();
 
-        if let Ok(mut jobs) = srv.nar_writes.try_write() {
-          info!(res.store_path, "Creating NAR write job.");
-          let job = Arc::new(res.create_write_job());
-          let key = res.store_path.clone();
-          jobs.insert(key.clone(), job.clone());
-          job.write().ok();
-          jobs.remove(&key);
+          tokio::spawn(async move {
+            info!(sp, "Creating NAR write job.");
+            let key = sp.clone();
+            let _ = res.write();
+            jobs.remove(&key);
+          });
         }
       }
 
-      Ok(res.bytes())
+      Ok(res.stream())
     })
     .map(|i| {
-      (
-        StatusCode::OK,
-        [(header::CONTENT_TYPE, "text/x-nix-narinfo")],
-        i,
-      )
-        .into_response()
+      if i.is_some() {
+        (
+          StatusCode::OK,
+          [(header::CONTENT_TYPE, "text/x-nix-narinfo")],
+          Body::from_stream(i.unwrap()),
+        )
+          .into_response()
+      } else {
+        not_found()
+      }
     })
     .or_else(|e| {
       let _ = dbg!(e);
