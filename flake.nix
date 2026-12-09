@@ -62,7 +62,7 @@
         ...
       }: {
         default = pkgs.mkShell {
-          packages = with pkgs; [alejandra cargo rust-analyzer rustc rustfmt];
+          packages = with pkgs; [alejandra cargo clippy rust-analyzer rustc rustfmt];
           shellHook = ''
             echo "> ${pkg.name}@${pkg.version}"
           '';
