@@ -48,7 +48,7 @@ in {
     environment.etc."${fileName}".source = builtConfig;
 
     nix.settings = {
-      substituters = ["http://localhost:${toString finalConfig.server.port}"]; # always use localhost
+      substituters = ["http://localhost:${toString finalConfig.server.port}/store"]; # always use localhost
     };
 
     networking.firewall.allowedTCPPorts = [finalConfig.p2p.port finalConfig.server.port];
