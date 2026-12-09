@@ -113,10 +113,7 @@ async fn handle_store(
       )
         .into_response()
     })
-    .or_else(|e| {
-      let _ = dbg!(e);
-      Err(not_found())
-    }),
+    .or_else(|e| Err(not_found())),
 
     p if p.ends_with(format!(".nar.{}", srv.compression.algorithm()).as_str()) => Nar::resolve(
       format!(
@@ -148,29 +145,24 @@ async fn handle_store(
 
       stream
     })
-    .map(|i| {
-      if i.is_some() {
+    .map(|stream| {
+      if let Some(s) = stream {
         (
           StatusCode::OK,
           [(header::CONTENT_TYPE, "text/x-nix-nar")],
-          Body::from_stream(i.unwrap()),
+          Body::from_stream(s),
         )
           .into_response()
       } else {
         not_found()
       }
     })
-    .or_else(|e| {
-      let _ = dbg!(e);
-      Err(not_found())
-    }),
+    .or_else(|_| Err(not_found())),
     _ => Err(not_found()),
   };
 
   if let Ok(resp) = self_serve {
     return Ok(resp);
-  } else {
-    let _ = dbg!(self_serve);
   }
 
   if caller.is_none() {
