@@ -22,6 +22,7 @@ pub struct P2PReq {}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct P2PRep {
   port: u16,
+  write: bool,
 }
 
 enum P2PEvent {
@@ -60,6 +61,7 @@ pub struct Peer {
   pub address: Option<SocketAddrV4>,
   pub status: PeerStatus,
   pub last_seen: SystemTime,
+  pub write: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -110,6 +112,7 @@ impl PeerRegistry {
           status: PeerStatus::Offline,
           last_seen: now,
           address: None,
+          write: false,
         };
 
         peers.insert(id, peer.clone());
@@ -131,20 +134,18 @@ impl PeerRegistry {
   }
 
   // configure peej
-  pub fn peer_cnfg(&mut self, id: &PeerId, addr: Option<SocketAddrV4>) {
+  pub fn peer_cnfg(&mut self, id: &PeerId, addr: Option<SocketAddrV4>, write: bool) {
     let mut peers = self.peers.write().unwrap();
 
-    match peers.get_mut(&id) {
-      Some(peer) => {
-        peer.address = addr;
+    if let Some(peer) = peers.get_mut(id) {
+      peer.address = addr;
+      peer.write = write;
 
-        peer.status = if addr.clone().unwrap().port() != 0 {
-          PeerStatus::Online
-        } else {
-          PeerStatus::Offline
-        };
-      }
-      None => {}
+      peer.status = if addr.unwrap().port() != 0 {
+        PeerStatus::Online
+      } else {
+        PeerStatus::Offline
+      };
     }
   }
 }
@@ -179,7 +180,7 @@ impl P2P {
       .with_swarm_config(|c| c.with_idle_connection_timeout(Duration::from_secs(30)))
       .build();
 
-    *self.registry.self_node.write().unwrap() = Some(swarm.local_peer_id().clone());
+    *self.registry.self_node.write().unwrap() = Some(*swarm.local_peer_id());
     swarm.listen_on(format!("/ip4/0.0.0.0/tcp/{}", self.cfg.p2p.port).parse()?)?;
     let mut ips: HashMap<PeerId, Ipv4Addr> = HashMap::new();
 
@@ -192,7 +193,7 @@ impl P2P {
             let has_ip = ip.is_some();
 
             let address = if has_ip {
-              format!("@{}", SocketAddrV4::new(ip.unwrap(), 0).to_string())
+              format!("@{}", SocketAddrV4::new(ip.unwrap(), 0))
             } else {
               "".to_string()
             };
@@ -228,13 +229,14 @@ impl P2P {
               channel,
               P2PRep {
                 port: self.cfg.server.port,
+                write: self.cfg.cache.write.unwrap_or(false),
               },
             );
           }
           request_response::Message::Response { response, .. } => {
             if let Some(ip) = ips.get(&peer) {
               let http = SocketAddrV4::new(*ip, response.port);
-              self.registry.peer_cnfg(&peer, Some(http));
+              self.registry.peer_cnfg(&peer, Some(http), response.write);
               println!("~ {peer}@{http}")
             }
           }
@@ -244,7 +246,7 @@ impl P2P {
         SwarmEvent::Behaviour(P2PEvent::Mdns(mdns::Event::Expired(list))) => {
           for (peer, _) in list {
             if let Some(peer) = self.registry.peer_out(peer) {
-              println!("- {}@{}", peer.id, peer.address.unwrap().to_string())
+              println!("- {}@{}", peer.id, peer.address.unwrap())
             }
           }
         }

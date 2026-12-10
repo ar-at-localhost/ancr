@@ -1,0 +1,51 @@
+use axum::{
+  body::Body,
+  http::{HeaderMap, Response, StatusCode},
+  response::IntoResponse,
+};
+use hyper_util::client::legacy::{Client, connect::HttpConnector};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+  p2p::PeerRegistry,
+  store::{base::NarCompression, nar::Nars},
+};
+
+#[derive(Clone)]
+pub struct SrvState {
+  pub address: String,
+  pub client: Client<HttpConnector, Body>,
+  pub compression: NarCompression,
+  pub nars: Nars,
+  pub peers: PeerRegistry,
+  pub store: String,
+  pub write: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ServerInfoPeer {
+  pub id: String,
+  pub addr: String,
+  pub write: bool,
+}
+
+type SrvInfoPeers = Vec<ServerInfoPeer>;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct SrvInfo {
+  pub compression: NarCompression,
+  pub store: String,
+  pub write: bool,
+  pub peers: SrvInfoPeers,
+}
+
+pub fn get_header<'a>(headers: &'a HeaderMap, k: &str) -> Result<&'a str, StatusCode> {
+  headers
+    .get(k)
+    .and_then(|v| v.to_str().ok())
+    .ok_or(StatusCode::BAD_REQUEST)
+}
+
+pub fn not_found() -> Response<Body> {
+  StatusCode::NOT_FOUND.into_response()
+}
