@@ -2,7 +2,7 @@
 port = 10051
 
 [server]
-addr = "0.0.0.0"
+host = "0.0.0.0"
 port = 10052
 
 [cache]
