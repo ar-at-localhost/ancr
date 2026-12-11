@@ -32,7 +32,7 @@ pub fn ensure_dir(path: &Path) -> io::Result<()> {
   match DirBuilder::new().mode(0o700).recursive(true).create(path) {
     Ok(()) => Ok(()),
     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-    Err(e) => Err(e.into()),
+    Err(e) => Err(e),
   }
 }
 
@@ -40,6 +40,6 @@ pub fn ensure_file(path: &Path, contents: &[u8]) -> io::Result<()> {
   match OpenOptions::new().write(true).create_new(true).open(path) {
     Ok(mut f) => f.write_all(contents),
     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-    Err(e) => Err(e.into()),
+    Err(e) => Err(e),
   }
 }

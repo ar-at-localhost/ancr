@@ -7,7 +7,8 @@ use anyhow::{Context, Ok, Result};
 use std::path::Path;
 
 pub fn init(dir: &str) -> Result<&str> {
-  ensure_dir(Path::new(dir)).context("Unable to create store.")?;
+  let path = Path::new(dir).join("nar");
+  ensure_dir(&path).context("Unable to create store.")?;
 
   ensure_file(
     Path::new(format!("{}/nix-cache-info", dir).as_str()),

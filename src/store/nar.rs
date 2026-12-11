@@ -54,7 +54,7 @@ impl Nar {
       .boxed(),
     };
 
-    return Ok(Nar {
+    Ok(Nar {
       compression: Some(compression.clone()),
       job: Arc::new(NarWriteJob::from_stream(
         bytes,
@@ -69,7 +69,7 @@ impl Nar {
       )),
       local_store,
       store_path,
-    });
+    })
   }
 
   pub fn stream(&self) -> Option<NarWriteStream> {

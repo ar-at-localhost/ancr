@@ -1,12 +1,13 @@
 [package]
 name = "ancr"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 
 [dependencies]
 anyhow = "1.0.105"
 async-compression = { version = "0.4.54", features = ["tokio", "xz"] }
 axum = "0.8.9"
+base64 = "0.23.1"
 bytes = "1.12.2"
 clap = { version = "4.6.10", features = ["derive"] }
 config = "0.15.27"

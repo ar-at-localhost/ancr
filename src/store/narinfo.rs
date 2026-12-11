@@ -26,12 +26,16 @@ pub struct NarInfo {
   pub store_dir: String,
   #[serde(default)]
   pub ultimate: bool,
+  pub url: Option<String>,
   pub version: u8,
 
-  pub path: Option<String>,
   pub hash: Option<String>,
+  pub name: Option<String>,
+  pub path: Option<String>,
   pub compression: Option<NarCompressionAlgo>,
   pub local_store: Option<String>,
+  #[serde(default)]
+  pub upstreams: Vec<String>,
 }
 
 impl NarInfo {
@@ -45,7 +49,7 @@ impl NarInfo {
     s.local_store.clone().context(NarInfo::vm("local_path"))?;
     s.compression.clone().context(NarInfo::vm("compression"))?;
     s.path.clone().context(NarInfo::vm("path"))?;
-    Ok(&self)
+    Ok(self)
   }
 
   pub fn to_str(&self) -> Result<String> {
@@ -80,6 +84,50 @@ Deriver: {}
     ))
   }
 
+  pub fn from_str(info: String) -> Result<NarInfo> {
+    let lines = info.split("\n");
+
+    let mut info = NarInfo {
+      ca: None,
+      compression: None,
+      deriver: None,
+      local_store: None,
+      nar_hash: "".to_string(),
+      nar_size: 0,
+      references: Vec::new(),
+      registration_time: 0,
+      signatures: Vec::new(),
+      ultimate: false,
+      url: None,
+      version: 2,
+      hash: None,
+      name: None,
+      path: None,
+      store_dir: "/nix/store".to_string(),
+      upstreams: Vec::new(),
+    };
+
+    for line in lines {
+      let parts = line.split(":");
+      let key = parts.clone().nth(0).unwrap_or("").trim();
+      let value = parts.clone().nth(1).unwrap_or("").trim();
+
+      match key {
+        "StorePath" => info.store_dir = value.to_string(),
+        "Compression" => info.compression = NarCompressionAlgo::from_str(value),
+        "Deriver" => info.deriver = Some(value.to_string()),
+        "NarHash" => info.nar_hash = value.to_string(),
+        "NarSize" => info.nar_size = value.parse().ok().unwrap_or(0),
+        "References" => info.references.push(value.to_string()),
+        "Sig" => info.signatures.push(value.to_string()),
+        "URL" => info.url = Some(value.to_string()),
+        _ => {}
+      }
+    }
+
+    Ok(info)
+  }
+
   pub fn resolve(
     path: String,
     compression: Option<NarCompressionAlgo>,
@@ -110,34 +158,39 @@ Deriver: {}
       .context("Invalid or missing path info.")?;
 
     let mut out = entry.clone();
-    out.path = Some(path.clone());
-    out.hash = Some(hash.clone());
+    out.name = Some(name);
+    out.hash = Some(hash);
+    out.path = Some(path);
     out.compression = compression;
     out.local_store = local_store;
-    return Ok(out);
+    Ok(out)
   }
 
   pub fn write(&self) {
     let info = self.clone();
+    let info_json = self.clone();
 
     let _ = thread::Builder::new().spawn(move || {
       let s = info.to_str();
+      let msg = NarInfo::vm("local_store");
+
       let path = info.path.unwrap().replace(
         info.store_dir.as_str(),
-        info
-          .local_store
-          .expect(NarInfo::vm("local_store").as_str())
-          .as_str(),
+        info.local_store.expect(msg.as_str()).as_str(),
       );
 
-      match s {
-        Ok(cotnents) => {
-          let _ = fs::write(
-            Path::new(format!("{}.narinfo", path).as_str()),
-            cotnents.as_bytes(),
-          );
-        }
-        _ => {}
+      if let Ok(contents) = s {
+        let _ = fs::write(
+          Path::new(format!("{}.narinfo", path).as_str()),
+          contents.as_bytes(),
+        );
+      }
+
+      if let Ok(contents) = serde_json::to_string(&info_json) {
+        let _ = fs::write(
+          Path::new(format!("{}.narinfo", path).as_str()),
+          contents.as_bytes(),
+        );
       }
     });
   }

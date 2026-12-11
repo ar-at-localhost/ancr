@@ -15,6 +15,13 @@ impl NarCompressionAlgo {
     }
   }
 
+  pub fn from_str(value: &str) -> Option<NarCompressionAlgo> {
+    match value {
+      "xz" => Some(NarCompressionAlgo::XZ),
+      _ => None,
+    }
+  }
+
   pub fn ext(&self) -> &'static str {
     match self {
       NarCompressionAlgo::XZ => ".xz",
@@ -68,16 +75,25 @@ impl NarCompression {
   }
 }
 
+const NIX32: &[u8] = b"0123456789abcdfghijklmnpqrsvwxyz";
+
+pub fn valid_name(n: &str) -> bool {
+  !n.is_empty()
+    && n.len() <= 255
+    && !n.starts_with('.')
+    && n
+      .bytes()
+      .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'+'))
+}
+
 pub fn store_path_parts(path: String, ext: String) -> Option<(String, String)> {
-  const ALPHA_NUMERIC: &str = "0123456789abcdefghijklmnopqrstuvwxyz";
   let p = path.as_str();
 
   let segment = p.strip_prefix("/nix/store/").unwrap_or(p);
   let fullname = segment.strip_suffix(ext.as_str()).unwrap_or(segment);
-  let hash = fullname.split('-').nth(0).unwrap_or("");
-  let name = fullname.split('-').nth(1).unwrap_or("");
+  let (hash, name) = fullname.split_once('-')?;
 
-  if name.len() >= 1 && hash.len() == 32 && hash.chars().all(|c| ALPHA_NUMERIC.contains(c)) {
+  if hash.len() == 32 && hash.bytes().all(|b| NIX32.contains(&b)) && valid_name(name) {
     Some((String::from(fullname), String::from(hash)))
   } else {
     None
