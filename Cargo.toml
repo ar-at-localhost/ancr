@@ -1,12 +1,13 @@
 [package]
 name = "ancr"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 
 [dependencies]
 anyhow = "1.0.105"
 async-compression = { version = "0.4.54", features = ["tokio", "xz"] }
 axum = "0.8.9"
+base64 = "0.23.1"
 bytes = "1.12.2"
 clap = { version = "4.6.10", features = ["derive"] }
 config = "0.15.27"
@@ -33,6 +34,6 @@ tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
 tokio-util = { version = "0.7.20", features = ["io-util", "rt"] }
 toml = "1.2.3"
 tower = "0.5.3"
-tower-http = { version = "0.7.1", features = ["fs"] }
+tower-http = { version = "0.7.1", features = ["fs", "trace"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }

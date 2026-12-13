@@ -1,80 +1,33 @@
-use crate::{
-  cfg::Cfg,
-  p2p::PeerRegistry,
-  store::{
-    base::NarCompression,
-    nar::{Nar, Nars},
-    narinfo::NarInfo,
-  },
-};
-use anyhow::Result;
+use crate::store::nar::Nar;
+use std::sync::Arc;
+
 use axum::{
-  Router,
   body::Body,
-  extract::Request,
+  extract::{Request, State},
   http::{HeaderValue, Response, StatusCode, header},
   response::IntoResponse,
 };
 use http_body_util::{BodyExt, Full};
-use hyper_util::{
-  client::legacy::{Client, connect::HttpConnector},
-  rt::TokioExecutor,
-};
 use libp2p::PeerId;
-use std::sync::Arc;
-use tower::service_fn;
-use tower_http::services::ServeDir;
-use tracing::info;
 
-#[derive(Clone)]
-pub struct Srv {
-  address: String,
-  client: Client<HttpConnector, Body>,
-  compression: NarCompression,
-  nars: Nars,
-  peers: PeerRegistry,
-  store: String,
-  write: bool,
-}
+use crate::{
+  consts::AncrHeaders,
+  server::base::{SrvState, not_found},
+  store::narinfo::NarInfo,
+};
 
-impl Srv {
-  pub fn new(cfg: Cfg, peers: PeerRegistry) -> Self {
-    let addr = cfg.server.host.clone();
-    let port = cfg.server.port;
-
-    Self {
-      address: format!("{}:{}", addr, port),
-      client: Client::builder(TokioExecutor::new()).build_http(),
-      compression: cfg.cache.compression,
-      nars: Nars::default(),
-      peers,
-      store: cfg.cache.store,
-      write: cfg.cache.write.unwrap(),
-    }
-  }
-
-  pub async fn run(&self) -> Result<(), std::io::Error> {
-    let srv = Arc::new(self.clone());
-    let listener = tokio::net::TcpListener::bind(&self.address).await.unwrap();
-    let store = self.store.clone();
-
-    let app = Router::new().nest_service(
-      "/store",
-      ServeDir::new(store).not_found_service(service_fn(move |req| {
-        let srv = srv.clone();
-        handle_store(req, srv.clone())
-      })),
-    );
-
-    info!("Starting server at: {}", self.address);
-    axum::serve(listener, app).await
-  }
-}
-
-async fn handle_store(
+pub async fn handle_store(
+  State(srv): State<Arc<SrvState>>,
   req: Request<Body>,
-  srv: Arc<Srv>,
 ) -> core::result::Result<Response<Body>, std::convert::Infallible> {
+  if req
+    .headers()
+    .get(AncrHeaders::Query.to_str())
+    .is_some_and(|v| !v.is_empty())
+  {
+    return Ok(not_found());
+  }
+
   const CALLER: &str = "x-peer-id";
 
   let caller: Option<PeerId> = req
@@ -86,18 +39,19 @@ async fn handle_store(
   let self_id = srv.peers.self_id().unwrap().to_string();
   let online = srv.peers.online(caller);
   let (mut parts, _) = req.into_parts();
-  let path = parts
+  let url_path = parts
     .uri
     .path_and_query()
     .map(|p| p.as_str())
     .unwrap_or("/")
     .to_owned();
 
-  let self_serve = match path.clone() {
+  let self_serve = match url_path.clone() {
     p if p.ends_with(".narinfo") => NarInfo::resolve(
       format!("/nix/store{}", p.strip_suffix(".narinfo").unwrap_or(&p)),
       Some(srv.compression.algo.clone()),
       Some(srv.store.clone()),
+      false,
     )
     .and_then(|res| {
       if srv.write {
@@ -113,7 +67,7 @@ async fn handle_store(
       )
         .into_response()
     })
-    .or_else(|e| Err(not_found())),
+    .or_else(|_| Err(not_found())),
 
     p if p.ends_with(format!(".nar.{}", srv.compression.algorithm()).as_str()) => Nar::resolve(
       format!(
@@ -131,13 +85,11 @@ async fn handle_store(
       let stream = nar.stream();
 
       if srv.write {
-        info!(key, "Storing NAR");
         srv.nars.write().unwrap().insert(key.clone(), nar.clone());
         let nars = srv.nars.clone();
         let sp = nar.job.path();
 
         tokio::task::spawn_blocking(move || {
-          info!(sp, "Creating NAR write job.");
           let _ = nar.write();
           nars.write().unwrap().remove(&key);
         });
@@ -167,7 +119,7 @@ async fn handle_store(
 
   if caller.is_none() {
     for peer in online {
-      let path = path.clone();
+      let path = url_path.clone();
       let uri = format!("http://{}/store{}", peer.address.unwrap(), path);
 
       parts.uri = match uri.parse() {
@@ -201,8 +153,4 @@ async fn handle_store(
   }
 
   Ok(not_found())
-}
-
-fn not_found() -> Response<Body> {
-  StatusCode::NOT_FOUND.into_response()
 }
