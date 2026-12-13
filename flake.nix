@@ -31,17 +31,7 @@
       pkgs,
       ...
     }: let
-      default = pkgs.rustPlatform.buildRustPackage {
-        pname = pkg.name;
-        inherit (pkg) version;
-        src = ./.;
-        cargoLock.lockFile = ./Cargo.lock;
-
-        meta = {
-          description = "A Nix binary cache for homelabs.";
-          mainProgram = pkg.name;
-        };
-      };
+      default = pkgs.callPackage ./nix/pkg.nix {};
     in {
       inherit default;
 
@@ -53,7 +43,13 @@
       };
     };
   in {
-    checks = forEachSupportedSystem mkOutputs;
+    checks = forEachSupportedSystem (
+      args @ {pkgs, ...}:
+        (mkOutputs args)
+        // (
+          import ./nix/tests.nix {inherit pkgs self;}
+        )
+    );
 
     devShells = forEachSupportedSystem (
       {
@@ -72,6 +68,13 @@
 
     formatter = forEachSupportedSystem ({pkgs, ...}: pkgs.alejandra);
     nixosModules.default = ./nix/nixos.nix;
+
+    overlays.default = forEachSupportedSystem (args: _: _: let
+      inherit (mkOutputs args) default;
+    in {
+      ancr = default;
+    });
+
     packages = forEachSupportedSystem mkOutputs;
   };
 }

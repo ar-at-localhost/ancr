@@ -45,7 +45,10 @@ in {
   };
 
   config = mkIf cfg.enable {
-    environment.etc."${fileName}".source = builtConfig;
+    environment = {
+      systemPackages = [pkg];
+      etc."${fileName}".source = builtConfig;
+    };
 
     nix.settings = {
       substituters = ["http://localhost:${toString finalConfig.server.port}/store"]; # always use localhost

@@ -1,4 +1,7 @@
 mod cfg;
+mod cli;
+mod cmds;
+mod consts;
 mod p2p;
 mod server;
 mod store;
@@ -10,22 +13,17 @@ use std::fs;
 use tracing::{Instrument, info_span};
 
 use crate::{
+  cli::{Cli, Commands},
+  cmds::{base::Cmd, list_servers::ListServersCmd, push::PushCmd},
   p2p::{P2P, PeerRegistry},
   server::Srv,
   store::init,
   utils::init_logging,
 };
 
-#[derive(Parser, Debug)]
-#[command(version, about, long_about=None)]
-struct Args {
-  #[arg(short, long)]
-  config: Option<String>,
-}
-
 #[tokio::main]
 async fn main() -> Result<()> {
-  let args = Args::parse();
+  let args = Cli::parse();
 
   let config_path = args.config.as_ref().map(|p| {
     fs::canonicalize(p)
@@ -38,18 +36,33 @@ async fn main() -> Result<()> {
     .context("Error loading config!")
     .unwrap();
 
-  println!("> ancr");
   init_logging();
-  _ = init(cfg.cache.store.as_str())?;
-  let registry = PeerRegistry::new();
-  let srv = Srv::new(cfg.clone(), registry.clone());
 
-  let _ = tokio::join!(
-    P2P::new(cfg.clone(), registry.clone())
-      .run()
-      .instrument(info_span!("p2p")),
-    srv.run().instrument(info_span!("http"))
-  );
+  match &args.command {
+    Some(command) => match command {
+      Commands::Push(args) => {
+        let a = args.clone();
+        let cmd = PushCmd::create(cfg, a);
+        let _ = cmd.run().await.context("Error pushing...")?;
+      }
+      Commands::ListServers(args) => {
+        let a = args.clone();
+        let cmd = ListServersCmd::create(cfg, a);
+        let _ = cmd.run().await.context("Error getting servers info...")?;
+      }
+    },
+    _ => {
+      _ = init(cfg.cache.store.as_str())?;
+      let registry = PeerRegistry::new();
+      let p2p_srv = P2P::new(cfg.clone(), registry.clone());
+      let http_srv = Srv::new(cfg.clone(), registry.clone());
+
+      let _ = tokio::join!(
+        p2p_srv.run().instrument(info_span!("p2p")),
+        http_srv.run().instrument(info_span!("http"))
+      );
+    }
+  }
 
   Ok(())
 }

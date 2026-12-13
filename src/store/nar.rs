@@ -11,7 +11,7 @@ use std::{
   task::Poll,
 };
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, bail};
 use async_compression::tokio::bufread::XzEncoder;
 use bytes::Bytes;
 use futures::{StreamExt, stream};
@@ -36,12 +36,13 @@ impl Nar {
     let cmd = Command::new("nix")
       .arg("store")
       .arg("dump-path")
+      .arg("--offline")
       .arg(store_path.as_str())
       .output()
       .context("Error obtaining path-info.")?;
 
     if !cmd.status.success() {
-      return Err(anyhow!("Error obtaining path info."));
+      bail!("Error resolving NAR {store_path}.");
     }
 
     let compression = compression.clone().unwrap();
@@ -54,7 +55,7 @@ impl Nar {
       .boxed(),
     };
 
-    return Ok(Nar {
+    Ok(Nar {
       compression: Some(compression.clone()),
       job: Arc::new(NarWriteJob::from_stream(
         bytes,
@@ -69,7 +70,7 @@ impl Nar {
       )),
       local_store,
       store_path,
-    });
+    })
   }
 
   pub fn stream(&self) -> Option<NarWriteStream> {
@@ -175,7 +176,8 @@ impl NarWriteJob {
 
     let mut out = OpenOptions::new()
       .write(true)
-      .create(true)
+      .create_new(true)
+      .truncate(true)
       .open(&path)
       .context(format!("Error opening file {path}"))?;
 

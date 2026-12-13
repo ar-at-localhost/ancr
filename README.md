@@ -18,11 +18,11 @@ binary cache over the LAN.
   - ✅ Compress binaries to save space and speed up subsequent transfers.
   - ✅ Store served binaries at a specified location, enabling faster subsequent transfers and
   retaining a local copy.
+- ✅ Push local paths to any server in the fleet.
 - ✅ Automatically discover machines on the same LAN segment.
 
 ### Roadmap
 
-- [ ] Push local paths to any server in the fleet.
 - [ ] Clean up existing binaries (aka. garbage collection).
 - [ ] Remote upstreams (aka. pull-through).
 
