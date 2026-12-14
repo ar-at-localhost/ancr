@@ -69,11 +69,9 @@
     formatter = forEachSupportedSystem ({pkgs, ...}: pkgs.alejandra);
     nixosModules.default = ./nix/nixos.nix;
 
-    overlays.default = forEachSupportedSystem (args: _: _: let
-      inherit (mkOutputs args) default;
-    in {
-      ancr = default;
-    });
+    overlays.default = final: _: {
+      ancr = final.callPackage ./nix/pkg.nix {};
+    };
 
     packages = forEachSupportedSystem mkOutputs;
   };
