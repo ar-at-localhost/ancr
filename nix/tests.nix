@@ -7,12 +7,15 @@
     p2pPort = 11001;
     srvPort = 11002;
     srvPortStr = toString srvPort;
-    inherit (pkgs) cowsay;
+    inherit (pkgs) cowsay nerdfetch;
     closure = pkgs.closureInfo {
-      rootPaths = [cowsay];
+      rootPaths = [cowsay nerdfetch];
     };
+    debug = (builtins.getEnv "DEBUG") != "";
   in {
-    name = "ancr-test-serve";
+    name = "ancr-test-e2e";
+    enableDebugHook = debug;
+    sshBackdoor.enable = debug;
 
     containerDefaults = {
       imports = [self.nixosModules.default];
@@ -71,6 +74,10 @@
       };
 
       machine-2 = config {
+        environment = {
+          systemPackages = [nerdfetch];
+        };
+
         services.ancr.config.cache.write = false;
       };
 
@@ -93,7 +100,11 @@
         # push paths on one of the machines
         machine_1.succeed("nix-store --store local --load-db < ${closure}/registration")
         cowsay_path = machine_1.succeed("echo $COWSAY_PATH").strip()
+        cur = machine_1.succeed(
+          "journalctl -n1 -o export | grep -a -m1 '^__CURSOR=' | cut -d= -f2-"
+        ).strip()
         machine_1.succeed(f"ancr push {cowsay_path}")
+        machine_1.wait_until_succeeds(f"journalctl -u ancr --after-cursor='{cur}' | grep 'Saved:' | grep -q cowsay", timeout = 30)
 
         path = machine_1.succeed(
           f"nix path-info --json --json-format 2 {cowsay_path}"
@@ -117,6 +128,26 @@
           "--store /tmp/machine-3-store "
           f"--realise {cowsay_path}"
         )
+
+        # Try substituting on 3rd machine via machine-2 with concurrent requests
+        machine_2.succeed("nix-store --store local --load-db < ${closure}/registration")
+        nf_path = machine_2.succeed("readlink -f $(which nerdfetch)").replace("/bin/nerdfetch", "").strip()
+
+        machine_3.succeed(
+          "seq 1 5 | xargs -P 5 -I{} sh -c '"
+          "nix-store --option substituters http://machine-2:${srvPortStr}/store?trusted=true "
+          "   --store /tmp/machine-3-store-{} "
+          f"  --realise {nf_path}'"
+        )
+
+        # Try substituting on machine-2 via machine-1 to observe copy
+        machine_2.succeed(
+          "nix-store --option substituters http://machine-1:${srvPortStr}/store?trusted=true "
+          "--store /tmp/machine-2-store-alt "
+          f"--realise {nf_path}"
+        )
+
+        machine_1.wait_for_file(nf_path.replace("/nix/store", "/var/lib/ancr/store/nar") + ".nar.xz")
       '';
   });
 }

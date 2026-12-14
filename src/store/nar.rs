@@ -1,30 +1,28 @@
 use std::{
   collections::HashMap,
-  fs::{OpenOptions, create_dir_all},
+  fs::{self, OpenOptions, create_dir_all},
   io::{Cursor, Write},
   path::Path,
-  process::Command,
   sync::{
     Arc, Mutex, RwLock,
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
   },
   task::Poll,
+  time::Duration,
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use async_compression::tokio::bufread::XzEncoder;
 use bytes::Bytes;
-use futures::{StreamExt, stream};
+use futures::{StreamExt, TryStreamExt, io, stream};
 use tokio_util::io::ReaderStream;
-use tracing::info;
+use tracing::{error, info};
 
 use crate::store::base::{NarCompression, NarCompressionAlgo};
 
 pub struct Nar {
   pub job: Arc<NarWriteJob>,
-  pub compression: Option<NarCompression>,
-  pub store_path: String,
-  pub local_store: Option<String>,
+  pub job_streamed: Arc<AtomicBool>,
 }
 
 impl Nar {
@@ -33,30 +31,44 @@ impl Nar {
     compression: Option<NarCompression>,
     local_store: Option<String>,
   ) -> Result<Self> {
-    let cmd = Command::new("nix")
-      .arg("store")
-      .arg("dump-path")
-      .arg("--offline")
-      .arg(store_path.as_str())
-      .output()
-      .context("Error obtaining path-info.")?;
+    let sp = store_path.clone();
+    let compression = compression.clone().unwrap();
+    let level = compression.level.clone();
 
-    if !cmd.status.success() {
-      bail!("Error resolving NAR {store_path}.");
+    let status = std::process::Command::new("nix")
+      .args(["path-info", "--offline", store_path.as_str()])
+      .stdout(std::process::Stdio::null())
+      .stderr(std::process::Stdio::null())
+      .status()?;
+
+    if !status.success() {
+      return Err(io::Error::other(format!("store path not available: {store_path}")).into());
     }
 
-    let compression = compression.clone().unwrap();
-
     let bytes: NarWriteStream = match compression.algo {
-      NarCompressionAlgo::XZ => ReaderStream::new(XzEncoder::with_quality(
-        Cursor::new(cmd.stdout),
-        compression.level.to_async_compression_level(),
-      ))
+      NarCompressionAlgo::XZ => stream::once(async move {
+        let cmd = tokio::process::Command::new("nix")
+          .arg("store")
+          .arg("dump-path")
+          .arg("--offline")
+          .arg(sp.as_str())
+          .output()
+          .await?;
+
+        if !cmd.status.success() {
+          return Err(io::Error::other(format!("Error resolving NAR {sp}.")));
+        }
+
+        Ok(ReaderStream::new(XzEncoder::with_quality(
+          Cursor::new(cmd.stdout),
+          level.to_async_compression_level(),
+        )))
+      })
+      .try_flatten()
       .boxed(),
     };
 
     Ok(Nar {
-      compression: Some(compression.clone()),
       job: Arc::new(NarWriteJob::from_stream(
         bytes,
         format!(
@@ -68,12 +80,15 @@ impl Nar {
           compression.clone().ext()
         ),
       )),
-      local_store,
-      store_path,
+      job_streamed: Arc::new(AtomicBool::new(false)),
     })
   }
 
   pub fn stream(&self) -> Option<NarWriteStream> {
+    if self.job_streamed.swap(true, Ordering::Acquire) {
+      return Some(self.job.stream_new());
+    }
+
     self.job.stream()
   }
 
@@ -119,6 +134,7 @@ impl NarWriteJob {
   }
 
   pub fn stream(&self) -> Option<NarWriteStream> {
+    let path = self._path.clone();
     let inner = self._stream.lock().unwrap().take()?;
     let bytes = self._bytes.clone();
     let bytes_end = self._bytes.clone();
@@ -133,8 +149,14 @@ impl NarWriteJob {
           bytes.write().unwrap().extend_from_slice(b);
           written.fetch_add(b.len(), Ordering::Relaxed);
         }
-        Err(_) => {
+        Err(e) => {
           *status.lock().unwrap() = NarWriteStatus::Failed;
+          let bytes = written.clone().load(Ordering::Relaxed);
+
+          error!(
+            path,
+            "Error streaming nar after writing {bytes} bytes, {:?}", e
+          );
         }
       };
     });
@@ -165,9 +187,63 @@ impl NarWriteJob {
     )
   }
 
+  pub fn stream_new(&self) -> NarWriteStream {
+    const MAX_CHUNK: usize = 64 * 1024;
+    let bytes = self._bytes.clone();
+    let status = self.status.clone();
+
+    let stream = stream::unfold(
+      (bytes, status, 0usize, false),
+      |(bytes, status, mut pos, term)| async move {
+        if term {
+          return None;
+        }
+
+        loop {
+          let (done, failed) = {
+            let s = status.lock().unwrap();
+            (
+              matches!(*s, NarWriteStatus::Done),
+              matches!(*s, NarWriteStatus::Failed),
+            )
+          };
+
+          let chunk = {
+            let buf = bytes.read().unwrap();
+            if buf.len() > pos {
+              let end = buf.len().min(pos + MAX_CHUNK);
+              Some(Bytes::copy_from_slice(&buf[pos..end]))
+            } else {
+              None
+            }
+          };
+
+          if let Some(chunk) = chunk {
+            pos += chunk.len();
+            return Some((Ok(chunk), (bytes, status, pos, false)));
+          }
+
+          if failed {
+            let err = io::Error::other(format!("Stream failed after {pos} bytes"));
+            return Some((Err(err), (bytes, status, pos, true)));
+          }
+
+          if done {
+            return None;
+          }
+
+          tokio::time::sleep(Duration::from_millis(5)).await
+        }
+      },
+    );
+
+    Box::pin(stream)
+  }
+
   pub fn write(&self) -> Result<&Self> {
     let mut written = 0;
     let path = self.path();
+    let tmp_path = format!("{path}.tmp");
 
     let p = Path::new(&path);
     if let Some(parent) = p.parent() {
@@ -178,8 +254,8 @@ impl NarWriteJob {
       .write(true)
       .create_new(true)
       .truncate(true)
-      .open(&path)
-      .context(format!("Error opening file {path}"))?;
+      .open(&tmp_path)
+      .context(format!("Error opening file {tmp_path}"))?;
 
     loop {
       let bytes = self._bytes.clone();
@@ -208,7 +284,7 @@ impl NarWriteJob {
       }
 
       if failed {
-        anyhow::bail!("Stream failed after {written} bytes ({path}).");
+        anyhow::bail!("Stream failed after {written} bytes ({tmp_path}).");
       }
 
       if done {
@@ -218,14 +294,14 @@ impl NarWriteJob {
       std::thread::sleep(std::time::Duration::from_millis(5));
     }
 
-    out
-      .flush()
-      .context(format!("Error flushing {path}!"))
-      .map(move |_| self)
-  }
+    out.flush().context(format!("Error flushing {tmp_path}!"))?;
 
-  pub fn bytes(&self) -> Vec<u8> {
-    self._bytes.clone().read().unwrap().to_vec()
+    fs::rename(&tmp_path, &path)
+      .context(format!("Error renaming {tmp_path} to {path}"))
+      .map(move |_| {
+        tracing::info!(path, "created nar:");
+        self
+      })
   }
 
   pub fn path(&self) -> String {

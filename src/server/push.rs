@@ -118,5 +118,12 @@ pub async fn push_path(
   };
 
   srv.path_lock.write().unwrap().remove(&name.to_string());
+
+  tracing::info!(
+    "Saved: {name} [{}] [{}]:",
+    narinfo_path.display(),
+    nar_path.display(),
+  );
+
   Ok(StatusCode::CREATED)
 }

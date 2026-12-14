@@ -55,3 +55,9 @@ pub fn get_header<'a>(headers: &'a HeaderMap, k: &str) -> Result<&'a str, Status
 pub fn not_found() -> Response<Body> {
   StatusCode::NOT_FOUND.into_response()
 }
+
+pub fn extract_hash(narinfo: &str) -> &str {
+  let mut hash = narinfo.strip_prefix("/").unwrap_or(narinfo);
+  hash = hash.strip_suffix(".narinfo").unwrap_or(hash);
+  hash
+}

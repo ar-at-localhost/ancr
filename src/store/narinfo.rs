@@ -160,6 +160,7 @@ Deriver: {}
 
     cmd
       .arg("path-info")
+      .arg("--offline")
       .arg("--json")
       .arg("--json-format")
       .arg("2");
@@ -168,7 +169,10 @@ Deriver: {}
       cmd.arg("--recursive");
     }
 
-    let output = cmd.arg(path.as_str()).output()?;
+    let output = cmd
+      .arg(path.as_str())
+      .output()
+      .context("failed to spawn 'nix'")?;
 
     if !output.status.success() {
       bail!(
@@ -242,6 +246,8 @@ Deriver: {}
           Path::new(format!("{}.narinfo", path).as_str()),
           contents.as_bytes(),
         );
+
+        tracing::info!(path, "created narfile:");
       }
     });
   }

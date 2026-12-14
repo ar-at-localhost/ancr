@@ -1,14 +1,15 @@
-use crate::store::nar::Nar;
+use crate::{server::base::extract_hash, store::nar::Nar};
 use std::sync::Arc;
 
 use axum::{
   body::Body,
   extract::{Request, State},
-  http::{HeaderValue, Response, StatusCode, header},
+  http::{HeaderName, HeaderValue, Response, StatusCode, header},
   response::IntoResponse,
 };
 use http_body_util::{BodyExt, Full};
 use libp2p::PeerId;
+use tracing::{error, info};
 
 use crate::{
   consts::AncrHeaders,
@@ -48,7 +49,7 @@ pub async fn handle_store(
 
   let self_serve = match url_path.clone() {
     p if p.ends_with(".narinfo") => NarInfo::resolve(
-      format!("/nix/store{}", p.strip_suffix(".narinfo").unwrap_or(&p)),
+      extract_hash(p.as_str()).to_string(),
       Some(srv.compression.algo.clone()),
       Some(srv.store.clone()),
       false,
@@ -69,48 +70,66 @@ pub async fn handle_store(
       )
         .into_response()
     })
-    .map_err(|_| not_found()),
+    .map_err(|e| {
+      error!("p = {}, error = {}", p, e);
+      not_found()
+    }),
 
-    p if p.ends_with(format!(".nar.{}", srv.compression.algorithm()).as_str()) => Nar::resolve(
-      format!(
+    p if p.ends_with(format!(".nar.{}", srv.compression.algorithm()).as_str()) => {
+      Ok::<_, anyhow::Error>(format!(
         "/nix/store{}",
         p.strip_suffix(format!(".nar.{}", srv.compression.algorithm()).as_str())
           .unwrap_or(&p)
           .replace("/nar", "")
-      ),
-      Some(srv.compression.clone()),
-      Some(srv.store.clone()),
-    )
-    .map(|res| {
-      let key = res.store_path.clone();
-      let nar = Arc::new(res);
-      let stream = nar.stream();
+      ))
+      .and_then(|p| {
+        let mut reuse = 0;
+        let mut nars = srv.nars.write().unwrap();
 
-      if srv.write {
-        srv.nars.write().unwrap().insert(key.clone(), nar.clone());
-        let nars = srv.nars.clone();
+        let nar = if let Some(nar) = nars.get(&p) {
+          reuse = 1;
+          nar.clone()
+        } else {
+          let key = p.clone();
+          let nar = Nar::resolve(p, Some(srv.compression.clone()), Some(srv.store.clone()))
+            .map(Arc::new)?;
+          nars.insert(key.clone(), nar.clone());
 
-        tokio::task::spawn_blocking(move || {
-          let _ = nar.write();
-          nars.write().unwrap().remove(&key);
-        });
-      }
+          if srv.write {
+            let nars = srv.nars.clone();
+            let nar = nar.clone();
 
-      stream
-    })
-    .map(|stream| {
-      if let Some(s) = stream {
-        (
-          StatusCode::OK,
-          [(header::CONTENT_TYPE, "text/x-nix-nar")],
-          Body::from_stream(s),
+            tokio::task::spawn_blocking(move || {
+              let _ = nar.write();
+              nars.write().unwrap().remove(&key);
+            });
+          }
+
+          nar
+        };
+
+        let stream = nar.stream().unwrap();
+
+        Ok(
+          (
+            StatusCode::OK,
+            [
+              (header::CONTENT_TYPE, "text/x-nix-nar"),
+              (
+                HeaderName::from_static("x-ancr-nar-reuse"),
+                reuse.to_string().as_str(),
+              ),
+            ],
+            Body::from_stream(stream),
+          )
+            .into_response(),
         )
-          .into_response()
-      } else {
+      })
+      .map_err(|e| {
+        error!("p = {}, error = {}", p, e);
         not_found()
-      }
-    })
-    .map_err(|_| not_found()),
+      })
+    }
     _ => Err(not_found()),
   };
 
@@ -119,9 +138,15 @@ pub async fn handle_store(
   }
 
   if caller.is_none() {
+    info!(
+      "Trying to serve {url_path} from any of {} peers.",
+      online.len()
+    );
+
     for peer in online {
       let path = url_path.clone();
       let uri = format!("http://{}/store{}", peer.address.unwrap(), path);
+      info!("Trying to serve from {uri}",);
 
       parts.uri = match uri.parse() {
         Ok(uri) => uri,
@@ -137,18 +162,28 @@ pub async fn handle_store(
 
       let ok = match srv.client.request(req).await {
         Ok(response) => response,
-        Err(_) => continue,
+        Err(e) => {
+          error!(path, uri, "error retrieving from peer {:?}", e);
+          continue;
+        }
       };
 
       if ok.status().is_success() {
+        info!(path, uri, "retrieving from peer");
         let (parts, body) = ok.into_parts();
 
         let bytes = match body.collect().await {
           Ok(c) => c.to_bytes(),
-          Err(_) => continue,
+          Err(e) => {
+            error!(path, uri, "body error reading from peer {:?}", e);
+            continue;
+          }
         };
 
         return Ok(Response::from_parts(parts, Body::new(Full::new(bytes))));
+      } else {
+        error!(path, uri, "returned {}", ok.status());
+        continue;
       }
     }
   }
