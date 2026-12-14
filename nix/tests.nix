@@ -111,13 +111,9 @@
           f"--realise {cowsay_path}"
         )
 
-        print(machine_3.execute("curl -sv http://machine-2:${srvPortStr}/store/2yyf4zwwag7l9bm8hx41vc9rdm2zjg1b.narinfo"))
-
         # Try substituting on 3rd machine via p2p
         machine_3.succeed(
-          "nix-store -vvv "
-          "--option substituters http://machine-2:${srvPortStr}/store "
-          "--option require-sigs false "
+          "nix-store --option substituters http://machine-2:${srvPortStr}/store?trusted=true "
           "--store /tmp/machine-3-store "
           f"--realise {cowsay_path}"
         )
