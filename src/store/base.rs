@@ -83,7 +83,7 @@ pub fn valid_name(n: &str) -> bool {
     && !n.starts_with('.')
     && n
       .bytes()
-      .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'+'))
+      .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'=' | b'+'))
 }
 
 pub fn store_path_parts(path: String, ext: String) -> Option<(String, String)> {

@@ -25,6 +25,8 @@ binary cache over the LAN.
 
 - [ ] Clean up existing binaries (aka. garbage collection).
 - [ ] Remote upstreams (aka. pull-through).
+- [ ] Optimizations
+  - [ ] Compression threshold
 
 ## Usage
 
