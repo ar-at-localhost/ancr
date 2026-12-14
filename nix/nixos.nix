@@ -67,6 +67,7 @@ in {
       wants = mkDefault [dep];
       after = mkDefault [dep];
       restartTriggers = [builtConfig];
+      path = [config.nix.package];
 
       serviceConfig = {
         Type = "simple";
