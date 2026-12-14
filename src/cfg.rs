@@ -34,8 +34,8 @@ impl Cfg {
     let config_builder =
       Config::builder().add_source(File::with_name("/etc/ancr.toml").required(false));
 
-    let config_builder = if path.is_some() {
-      config_builder.add_source(File::with_name(path.unwrap()))
+    let config_builder = if let Some(p) = path {
+      config_builder.add_source(File::with_name(p))
     } else {
       config_builder
     };

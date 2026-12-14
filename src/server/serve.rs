@@ -53,21 +53,23 @@ pub async fn handle_store(
       Some(srv.store.clone()),
       false,
     )
-    .and_then(|res| {
+    .map(|res| {
       if srv.write {
         res.write();
       }
-      Ok(res.to_str())
+
+      res.to_str()
     })
+    .and_then(|i| i)
     .map(|i| {
       (
         StatusCode::OK,
         [(header::CONTENT_TYPE, "text/x-nix-narinfo")],
-        i.unwrap(),
+        i,
       )
         .into_response()
     })
-    .or_else(|_| Err(not_found())),
+    .map_err(|_| not_found()),
 
     p if p.ends_with(format!(".nar.{}", srv.compression.algorithm()).as_str()) => Nar::resolve(
       format!(
@@ -87,7 +89,6 @@ pub async fn handle_store(
       if srv.write {
         srv.nars.write().unwrap().insert(key.clone(), nar.clone());
         let nars = srv.nars.clone();
-        let sp = nar.job.path();
 
         tokio::task::spawn_blocking(move || {
           let _ = nar.write();
@@ -109,7 +110,7 @@ pub async fn handle_store(
         not_found()
       }
     })
-    .or_else(|_| Err(not_found())),
+    .map_err(|_| not_found()),
     _ => Err(not_found()),
   };
 
