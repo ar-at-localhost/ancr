@@ -51,7 +51,7 @@ in {
     };
 
     nix.settings = {
-      substituters = ["http://localhost:${toString finalConfig.server.port}/store"]; # always use localhost
+      extra-substituters = ["http://localhost:${toString finalConfig.server.port}/store"]; # always use localhost
     };
 
     networking.firewall.allowedTCPPorts = [finalConfig.p2p.port finalConfig.server.port];
@@ -75,7 +75,7 @@ in {
       base = "services.ancr.config";
     in
       (
-        lib.optional (!(providedConfig ? p2p))
+        lib.optional (!(providedConfig ? p2p.port))
         "`${base}.p2p.port` is not set, default ${toString defaultP2PPort} will be used. Consider setting explicitly."
       )
       ++ (
