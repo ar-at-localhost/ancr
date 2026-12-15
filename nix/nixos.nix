@@ -50,8 +50,11 @@ in {
       etc."${fileName}".source = builtConfig;
     };
 
-    nix.settings = {
-      extra-substituters = ["http://localhost:${toString finalConfig.server.port}/store"]; # always use localhost
+    nix.settings = let
+      sub = "http://localhost:${toString finalConfig.server.port}/store"; # always use localhost
+    in {
+      extra-substituters = [sub];
+      trusted-substituters = [sub];
     };
 
     networking.firewall.allowedTCPPorts = [finalConfig.p2p.port finalConfig.server.port];
