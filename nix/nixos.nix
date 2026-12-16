@@ -4,7 +4,7 @@
   pkgs,
   ...
 }: let
-  inherit (lib) mkDefault mkEnableOption mkIf mkOption;
+  inherit (lib) mkDefault mkEnableOption mkIf mkOption types;
 
   pkg = pkgs.callPackage ./pkg.nix {};
   toml = pkgs.formats.toml {};
@@ -19,6 +19,11 @@
   finalConfig =
     providedConfig
     // {
+      cache =
+        (providedConfig.cache or {})
+        // {
+          write = providedConfig.cache.write or true;
+        };
       p2p =
         (providedConfig.p2p or {})
         // {
@@ -36,6 +41,17 @@
 in {
   options.services.ancr = {
     enable = mkEnableOption "ancr Nix cache for homelabs.";
+
+    autoPush = {
+      defaultPath = mkOption {
+        default = "/run/current-system";
+        description = "Path to be pushed by default.";
+        type = types.nullOr types.str;
+      };
+
+      enable = mkEnableOption "ancr Auto push cache.";
+      gcroots = mkEnableOption "Push all gcroots";
+    };
 
     config = mkOption {
       inherit (toml) type;
@@ -76,6 +92,51 @@ in {
         Type = "simple";
       };
     };
+
+    systemd.services.ancr-auto-push = let
+      enable = cfg.autoPush.enable;
+      deps = ["network-online.target" "ancr.service"];
+      inherit (cfg) autoPush;
+    in {
+      after = mkDefault deps;
+      path = [config.nix.package];
+      wantedBy = mkIf enable (mkDefault ["multi-user.target"]);
+      wants = mkDefault deps;
+
+      serviceConfig = {
+        CpuWeight = mkDefault 10;
+        IOSchedulingClass = mkDefault "idle";
+        IOWeight = mkDefault 10;
+        Nice = mkDefault 19;
+        Type = "exec";
+      };
+
+      script = let
+        ancr = "${pkg}/bin/ancr";
+      in ''
+        path="${autoPush.defaultPath}"
+        [[ -L "$path" ]] && path="$(readlink -f -- "$path")"
+        ${ancr} push "$path"
+
+        ${lib.optionalString autoPush.gcroots ''
+          while IFS= read -r -d "" root; do
+            if path="$(readlink -f "$root")" && [ -n "$path" ]; then
+              ${ancr} push "$path"
+            fi
+          done < <(find /nix/var/nix/gcroots -type l -print0)
+        ''}
+      '';
+    };
+
+    assertions = [
+      {
+        assertion = !cfg.autoPush.enable || finalConfig.cache.write;
+        message = ''
+          Auto push requires cache writing to be enabled.
+          Set `services.ancr.config.cache.write` to `true`.
+        '';
+      }
+    ];
 
     warnings = let
       base = "services.ancr.config";
