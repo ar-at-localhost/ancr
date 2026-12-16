@@ -222,7 +222,6 @@ Deriver: {}
 
   pub fn write(&self) {
     let info = self.clone();
-    let info_json = self.clone();
 
     let _ = thread::Builder::new().spawn(move || {
       let s = info.to_str();
@@ -238,15 +237,6 @@ Deriver: {}
           Path::new(format!("{}.narinfo", path).as_str()),
           contents.as_bytes(),
         );
-      }
-
-      if let Ok(contents) = serde_json::to_string(&info_json) {
-        let _ = fs::write(
-          Path::new(format!("{}.narinfo", path).as_str()),
-          contents.as_bytes(),
-        );
-
-        tracing::info!(path, "created narfile:");
       }
     });
   }
