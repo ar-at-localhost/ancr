@@ -70,8 +70,10 @@ in {
       path = [config.nix.package];
 
       serviceConfig = {
-        Type = "simple";
         ExecStart = "${pkg}/bin/ancr";
+        Restart = "always";
+        RestartSec = "5s";
+        Type = "simple";
       };
     };
 
