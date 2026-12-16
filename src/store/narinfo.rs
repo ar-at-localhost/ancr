@@ -88,9 +88,8 @@ Deriver: {}
       self
         .signatures
         .iter()
-        .map(|s| format!("Sig: {s}"))
-        .collect::<Vec<_>>()
-        .join("\n")
+        .map(|s| format!("Sig: {s}\n"))
+        .collect::<String>()
     ))
   }
 
