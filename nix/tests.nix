@@ -7,9 +7,9 @@
     p2pPort = 11001;
     srvPort = 11002;
     srvPortStr = toString srvPort;
-    inherit (pkgs) cowsay nerdfetch;
+    inherit (pkgs) cowsay nerdfetch alejandra;
     closure = pkgs.closureInfo {
-      rootPaths = [cowsay nerdfetch];
+      rootPaths = [alejandra cowsay nerdfetch];
     };
     debug = (builtins.getEnv "DEBUG") != "";
   in {
@@ -67,9 +67,15 @@
       machine-1 = config {
         environment = {
           systemPackages = [cowsay];
+
           variables = {
             COWSAY_PATH = "${cowsay}";
           };
+        };
+
+        services.ancr.autoPush = {
+          enable = false;
+          defaultPath = "${cowsay}";
         };
       };
 
@@ -81,12 +87,27 @@
         services.ancr.config.cache.write = false;
       };
 
-      machine-3 = config {};
+      machine-3 = config ({config, ...}: {
+        environment = {
+          systemPackages = [alejandra];
+        };
+
+        services.ancr.autoPush = {
+          enable = true;
+          defaultPath = "${alejandra}";
+        };
+
+        systemd.services.ancr-auto-push.preStart = ''
+          ${config.nix.package}/bin/nix-store --store local --load-db < ${closure}/registration
+        '';
+      });
     };
 
     testScript =
       # python
       ''
+        from datetime import timedelta
+        tout = timedelta(seconds = 30);
         start_all()
         for m in [machine_1, machine_2, machine_3]:
           m.wait_for_unit("multi-user.target");
@@ -103,8 +124,8 @@
         cur = machine_1.succeed(
           "journalctl -n1 -o export | grep -a -m1 '^__CURSOR=' | cut -d= -f2-"
         ).strip()
-        machine_1.succeed(f"ancr push {cowsay_path}")
-        machine_1.wait_until_succeeds(f"journalctl -u ancr --after-cursor='{cur}' | grep 'Saved:' | grep -q cowsay", timeout = 30)
+        machine_1.succeed("systemctl start ancr-auto-push");
+        machine_1.wait_until_succeeds(f"journalctl -u ancr --after-cursor='{cur}' | grep 'Saved:' | grep -q cowsay", tout)
 
         path = machine_1.succeed(
           f"nix path-info --json --json-format 2 {cowsay_path}"
@@ -132,6 +153,7 @@
         # Try substituting on 3rd machine via machine-2 with concurrent requests
         machine_2.succeed("nix-store --store local --load-db < ${closure}/registration")
         nf_path = machine_2.succeed("readlink -f $(which nerdfetch)").replace("/bin/nerdfetch", "").strip()
+        af_path = machine_3.succeed("readlink -f $(which alejandra)").replace("/bin/alejandra", "").strip()
 
         machine_3.succeed(
           "seq 1 5 | xargs -P 5 -I{} sh -c '"
@@ -147,7 +169,10 @@
           f"--realise {nf_path}"
         )
 
-        machine_1.wait_for_file(nf_path.replace("/nix/store", "/var/lib/ancr/store/nar") + ".nar.xz")
+        # Auto written nars via pull-through peer
+        machine_1.wait_for_file(nf_path.replace("/nix/store", "/var/lib/ancr/store/nar") + ".nar.xz", timeout = tout)
+        # NARs pushed via autoPush
+        machine_3.wait_for_file(af_path.replace("/nix/store", "/var/lib/ancr/store/nar") + ".nar.xz", timeout = tout)
       '';
   });
 }
