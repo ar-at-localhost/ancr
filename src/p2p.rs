@@ -246,7 +246,14 @@ impl P2P {
         SwarmEvent::Behaviour(P2PEvent::Mdns(mdns::Event::Expired(list))) => {
           for (peer, _) in list {
             if let Some(peer) = self.registry.peer_out(peer) {
-              println!("- {}@{}", peer.id, peer.address.unwrap())
+              println!(
+                "- {}@{}",
+                peer.id,
+                peer
+                  .address
+                  .map(|v| v.to_string())
+                  .unwrap_or("-".to_string())
+              )
             }
           }
         }
