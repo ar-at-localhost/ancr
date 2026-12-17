@@ -1,7 +1,6 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures::TryFutureExt;
-use http_body_util::BodyExt;
 
 use axum::{
   body::Body,
@@ -108,6 +107,26 @@ impl PushCmd {
     println!("{status} {path}");
     Ok(())
   }
+
+  async fn resolve_upstream(&self, server: String) -> Result<(String, SrvInfo), anyhow::Error> {
+    let info_result = SrvInfo::fetch(self.client.clone(), server.clone());
+    if let Ok(info) = info_result.await {
+      return Ok((server, info));
+    }
+
+    let port = self.port;
+    let info = SrvInfo::fetch(self.client.clone(), format!("http://localhost:{port}")).await?;
+
+    let peer = info
+      .peers
+      .iter()
+      .find(|p| p.alias == server.clone())
+      .context("Unable to reach any server.")?;
+
+    let addr = format!("http://{}", peer.addr);
+    let info = SrvInfo::fetch(self.client.clone(), addr.clone()).await?;
+    Ok((addr, info))
+  }
 }
 
 impl Cmd for PushCmd {
@@ -126,34 +145,14 @@ impl Cmd for PushCmd {
   async fn run(&self) -> Result<&Self> {
     let path = self.args.path.clone();
     let port = self.port;
-    let server = self.args.server.clone().unwrap_or("localhost".to_string());
-    let upstream = format!("http://{server}:{port}");
+    let server = self
+      .args
+      .server
+      .clone()
+      .unwrap_or(format!("http://localhost:{port}"));
 
-    let info: SrvInfo = self
-      .client
-      .request(
-        Request::builder()
-          .uri(format!("{upstream}/info"))
-          .body(Body::empty())
-          .unwrap(),
-      )
-      .err_into::<anyhow::Error>()
-      .and_then(|r| async move {
-        let status = r.status();
+    let (upstream, info) = self.resolve_upstream(server).await?;
 
-        if !status.is_success() {
-          anyhow::bail!("Unable to reach server, it may be temporarily down.")
-        }
-
-        Ok(r.into_body())
-      })
-      .and_then(|b| async move {
-        let bytes = b.collect().await?.to_bytes();
-        Ok::<_, anyhow::Error>(serde_json::from_slice::<SrvInfo>(&bytes)?)
-      })
-      .await?;
-
-    let upstream = format!("http://localhost:{port}");
     println!("Pushing to {}", upstream);
     let (_, hash) = store_path_parts(path.clone(), "".to_string()).unwrap();
 
@@ -165,6 +164,7 @@ impl Cmd for PushCmd {
     )?;
 
     let upstream = upstream.as_str();
+
     for (p, n) in &info.refs {
       self.push(upstream, p.as_str(), n).await?;
     }

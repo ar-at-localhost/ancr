@@ -53,6 +53,12 @@ in {
 
       enable = mkEnableOption "ancr Auto push cache.";
       gcroots = mkEnableOption "Push all gcroots";
+
+      server = mkOption {
+        description = "Target server (defaults to localhost)";
+        type = types.nullOr types.str;
+        default = null;
+      };
     };
 
     config = mkOption {
@@ -97,6 +103,12 @@ in {
 
     systemd.services.ancr-auto-push = let
       enable = cfg.autoPush.enable;
+      server = cfg.autoPush.server;
+      ancr' = "${pkg}/bin/ancr push";
+      ancr =
+        if server == null
+        then ancr'
+        else "${ancr'} --server ${server}";
       deps = ["network-online.target" "ancr.service"];
       inherit (cfg) autoPush;
     in {
@@ -113,17 +125,15 @@ in {
         Type = "exec";
       };
 
-      script = let
-        ancr = "${pkg}/bin/ancr";
-      in ''
+      script = ''
         path="${autoPush.defaultPath}"
         [[ -L "$path" ]] && path="$(readlink -f -- "$path")"
-        ${ancr} push "$path"
+        ${ancr} "$path"
 
         ${lib.optionalString autoPush.gcroots ''
           while IFS= read -r -d "" root; do
             if path="$(readlink -f "$root")" && [ -n "$path" ]; then
-              ${ancr} push "$path"
+              ${ancr} "$path"
             fi
           done < <(find /nix/var/nix/gcroots -type l -print0)
         ''}
@@ -132,7 +142,7 @@ in {
 
     assertions = [
       {
-        assertion = !cfg.autoPush.enable || finalConfig.cache.write;
+        assertion = !cfg.autoPush.enable || (cfg.autoPush.server != null || finalConfig.cache.write);
         message = ''
           Auto push requires cache writing to be enabled.
           Set `services.ancr.config.cache.write` to `true`.
