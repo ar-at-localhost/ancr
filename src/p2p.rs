@@ -21,6 +21,7 @@ pub struct P2PReq {}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct P2PRep {
+  alias: String,
   port: u16,
   write: bool,
 }
@@ -58,6 +59,7 @@ pub enum PeerStatus {
 #[derive(Debug, Clone)]
 pub struct Peer {
   pub id: PeerId,
+  pub alias: String,
   pub address: Option<SocketAddrV4>,
   pub status: PeerStatus,
   pub last_seen: SystemTime,
@@ -109,6 +111,7 @@ impl PeerRegistry {
       None => {
         let peer = Peer {
           id,
+          alias: "".to_string(),
           status: PeerStatus::Offline,
           last_seen: now,
           address: None,
@@ -134,10 +137,11 @@ impl PeerRegistry {
   }
 
   // configure peej
-  pub fn peer_cnfg(&mut self, id: &PeerId, addr: Option<SocketAddrV4>, write: bool) {
+  pub fn peer_cnfg(&mut self, id: &PeerId, alias: String, addr: Option<SocketAddrV4>, write: bool) {
     let mut peers = self.peers.write().unwrap();
 
     if let Some(peer) = peers.get_mut(id) {
+      peer.alias = alias;
       peer.address = addr;
       peer.write = write;
 
@@ -228,6 +232,7 @@ impl P2P {
             let _ = swarm.behaviour_mut().request_response.send_response(
               channel,
               P2PRep {
+                alias: self.cfg.p2p.alias.clone(),
                 port: self.cfg.server.port,
                 write: self.cfg.cache.write.unwrap_or(false),
               },
@@ -236,7 +241,9 @@ impl P2P {
           request_response::Message::Response { response, .. } => {
             if let Some(ip) = ips.get(&peer) {
               let http = SocketAddrV4::new(*ip, response.port);
-              self.registry.peer_cnfg(&peer, Some(http), response.write);
+              self
+                .registry
+                .peer_cnfg(&peer, response.alias, Some(http), response.write);
               println!("~ {peer}@{http}")
             }
           }

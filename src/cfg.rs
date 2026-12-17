@@ -19,6 +19,7 @@ pub struct ServerConfig {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct P2PConfig {
+  pub alias: String,
   pub port: u16,
 }
 
@@ -46,6 +47,7 @@ impl Cfg {
           .separator("_")
           .list_separator(","),
       )
+      .set_default("p2p.alias", "".to_string())?
       .set_default("p2p.port", 10000)?
       .set_default("server.host", "0.0.0.0")?
       .set_default("server.port", 10001)?

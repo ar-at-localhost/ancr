@@ -66,18 +66,18 @@ impl Cmd for ListServersCmd {
     } else {
       let info = serde_json::from_slice::<SrvInfo>(&info)?;
 
-      let write = |this: bool, write: bool, addr: String| {
+      let write = |this: bool, write: bool, addr: String, alias: String| {
         let ch = if this { "*" } else { "~" };
         if write {
-          println!("[{ch}] {addr}");
+          println!("[{ch}] {addr} {alias}");
         } else {
-          println!("({ch}) {addr}");
+          println!("({ch}) {addr} {alias}");
         }
       };
 
-      write(true, info.write, upstream);
+      write(true, info.write, upstream, info.alias);
       for peer in info.peers {
-        write(true, peer.write, peer.addr);
+        write(true, peer.write, peer.addr, peer.alias);
       }
     };
 
