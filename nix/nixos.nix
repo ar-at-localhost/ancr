@@ -12,6 +12,7 @@
   providedConfig = cfg.config;
   fileName = "ancr.toml";
   configPath = "/etc/${fileName}";
+  defaultP2PAlias = config.networking.hostName;
   defaultP2PPort = 10000;
   defaultHost = "0.0.0.0";
   defaultPort = 10001;
@@ -27,6 +28,7 @@
       p2p =
         (providedConfig.p2p or {})
         // {
+          alias = providedConfig.p2p.alias or defaultP2PAlias;
           port = providedConfig.p2p.port or defaultP2PPort;
         };
       server =
@@ -142,6 +144,13 @@ in {
       base = "services.ancr.config";
     in
       (
+        lib.optional (!(providedConfig ? p2p.alias))
+        ''
+          `${base}.p2p.alias` is not set, default value will be set to "${defaultP2PAlias}" from `config.networking.hostName`.
+          Consider setting explicitly.
+        ''
+      )
+      ++ (
         lib.optional (!(providedConfig ? p2p.port))
         "`${base}.p2p.port` is not set, default ${toString defaultP2PPort} will be used. Consider setting explicitly."
       )

@@ -13,6 +13,7 @@ pub async fn get_server_info(State(srv): State<Arc<SrvState>>) -> Json<Value> {
     .map(|v| {
       json!({
           "id": v.id.to_string(),
+          "alias": v.alias,
           "addr": v.address.unwrap().to_string(),
           "write": v.write,
       })
@@ -20,6 +21,7 @@ pub async fn get_server_info(State(srv): State<Arc<SrvState>>) -> Json<Value> {
     .collect::<Vec<_>>();
 
   Json(json!({
+      "alias": srv.alias,
       "addr": srv.address,
       "compression": srv.compression,
       "store": srv.store,

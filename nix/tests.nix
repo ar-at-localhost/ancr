@@ -73,9 +73,12 @@
           };
         };
 
-        services.ancr.autoPush = {
-          enable = false;
-          defaultPath = "${cowsay}";
+        services.ancr = {
+          config.p2p.alias = "m1";
+          autoPush = {
+            enable = false;
+            defaultPath = "${cowsay}";
+          };
         };
       };
 
@@ -84,7 +87,10 @@
           systemPackages = [nerdfetch];
         };
 
-        services.ancr.config.cache.write = false;
+        services.ancr.config = {
+          p2p.alias = "m2";
+          cache.write = false;
+        };
       };
 
       machine-3 = config ({config, ...}: {
@@ -92,9 +98,13 @@
           systemPackages = [alejandra];
         };
 
-        services.ancr.autoPush = {
-          enable = true;
-          defaultPath = "${alejandra}";
+        services.ancr = {
+          config.p2p.alias = "m3";
+
+          autoPush = {
+            enable = true;
+            defaultPath = "${alejandra}";
+          };
         };
 
         systemd.services.ancr-auto-push.preStart = ''
