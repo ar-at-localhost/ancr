@@ -26,6 +26,7 @@ use crate::{
 };
 
 pub struct PushCmd {
+  alias: String,
   args: PushArgs,
   compression: NarCompression,
   client: Client<HttpConnector, Body>,
@@ -134,6 +135,7 @@ impl Cmd for PushCmd {
 
   fn create(cfg: Cfg, args: PushArgs) -> Self {
     PushCmd {
+      alias: cfg.p2p.alias,
       args,
       compression: cfg.cache.compression.clone(),
       client: Client::builder(TokioExecutor::new()).build_http(),
@@ -143,13 +145,16 @@ impl Cmd for PushCmd {
   }
 
   async fn run(&self) -> Result<&Self> {
+    let alias = self.alias.clone();
     let path = self.args.path.clone();
     let port = self.port;
-    let server = self
-      .args
-      .server
-      .clone()
-      .unwrap_or(format!("http://localhost:{port}"));
+    let local = format!("http://localhost:{port}");
+
+    let mut server = self.args.server.clone().unwrap_or(local.clone());
+
+    if server == alias {
+      server = local;
+    };
 
     let (upstream, info) = self.resolve_upstream(server).await?;
 
