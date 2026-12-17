@@ -13,10 +13,11 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Commands {
+  #[command(visible_alias = "p")]
   /// Push paths to the server
   Push(PushArgs),
 
-  #[command(name = "ls")]
+  #[command(visible_alias = "ls")]
   /// List servers
   ListServers(ListServersArgs),
 }
