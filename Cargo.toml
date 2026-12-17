@@ -1,6 +1,6 @@
 [package]
 name = "ancr"
-version = "0.3.4"
+version = "0.4.0"
 edition = "2024"
 
 [dependencies]
@@ -30,7 +30,11 @@ libp2p = { version = "0.56.0", features = [
 ] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.155"
-tokio = { version = "1.54.1", features = ["macros", "process", "rt-multi-thread"] }
+tokio = { version = "1.54.1", features = [
+  "macros",
+  "process",
+  "rt-multi-thread",
+] }
 tokio-util = { version = "0.7.20", features = ["io-util", "rt"] }
 toml = "1.2.3"
 tower = "0.5.3"
