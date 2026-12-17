@@ -54,6 +54,15 @@ in {
       enable = mkEnableOption "ancr Auto push cache.";
       gcroots = mkEnableOption "Push all gcroots";
 
+      package = mkOption {
+        description = ''
+          `ancr` package override
+          *Note*: Package must provide /bin/ancr - this is intentional constraint.
+        '';
+        default = pkg;
+        type = types.package;
+      };
+
       server = mkOption {
         description = "Target server (defaults to localhost)";
         type = types.nullOr types.str;
@@ -103,6 +112,7 @@ in {
 
     systemd.services.ancr-auto-push = let
       enable = cfg.autoPush.enable;
+      pkg = cfg.autoPush.package;
       server = cfg.autoPush.server;
       ancr' = "${pkg}/bin/ancr push";
       ancr =
