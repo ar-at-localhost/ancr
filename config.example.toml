@@ -1,4 +1,5 @@
 [p2p]
+alias = "nixos-machine"
 port = 10051
 
 [server]

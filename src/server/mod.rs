@@ -40,6 +40,7 @@ impl Srv {
     Self {
       state: Arc::new(SrvState {
         address: format!("{}:{}", addr, port),
+        alias: cfg.p2p.alias,
         client: Client::builder(TokioExecutor::new()).build_http(),
         compression: cfg.cache.compression,
         nars: Nars::default(),

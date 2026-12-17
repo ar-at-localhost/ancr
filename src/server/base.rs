@@ -19,6 +19,7 @@ use crate::{
 #[derive(Clone)]
 pub struct SrvState {
   pub address: String,
+  pub alias: String,
   pub client: Client<HttpConnector, Body>,
   pub compression: NarCompression,
   pub nars: Nars,
@@ -30,8 +31,9 @@ pub struct SrvState {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ServerInfoPeer {
-  pub id: String,
   pub addr: String,
+  pub alias: String,
+  pub id: String,
   pub write: bool,
 }
 
@@ -39,6 +41,7 @@ type SrvInfoPeers = Vec<ServerInfoPeer>;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SrvInfo {
+  pub alias: String,
   pub compression: NarCompression,
   pub store: String,
   pub write: bool,
