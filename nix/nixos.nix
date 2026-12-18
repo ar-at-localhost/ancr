@@ -104,7 +104,7 @@ in {
 
       serviceConfig = {
         ExecStart = "${pkg}/bin/ancr";
-        Restart = "always";
+        Restart = "on-failure";
         RestartSec = "5s";
         Type = "simple";
       };
