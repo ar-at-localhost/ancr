@@ -1,5 +1,6 @@
 pub mod base;
 mod info;
+mod list;
 mod push;
 mod serve;
 
@@ -9,6 +10,7 @@ use crate::{
   server::{
     base::SrvState,
     info::get_server_info,
+    list::list_hashes,
     push::{acquire_path, push_path},
     serve::handle_store,
   },
@@ -62,6 +64,7 @@ impl Srv {
 
     let app = Router::new()
       .route("/info", get(get_server_info))
+      .route("/list", get(list_hashes))
       .route("/lock", post(acquire_path))
       .route("/push", post(push_path))
       .nest_service(

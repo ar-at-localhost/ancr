@@ -48,6 +48,11 @@ pub struct SrvInfo {
   pub peers: SrvInfoPeers,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SrvHashes {
+  pub hashes: HashSet<String>,
+}
+
 pub fn get_header<'a>(headers: &'a HeaderMap, k: &str) -> Result<&'a str, StatusCode> {
   headers
     .get(k)

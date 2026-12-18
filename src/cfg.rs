@@ -6,8 +6,9 @@ use crate::store::base::{NarCompression, NarCompressionAlgo, NarCompressionLevel
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct CacheConfig {
-  pub store: String,
   pub compression: NarCompression,
+  pub push_concurrency: usize,
+  pub store: String,
   pub write: Option<bool>,
 }
 
@@ -51,6 +52,7 @@ impl Cfg {
       .set_default("p2p.port", 10000)?
       .set_default("server.host", "0.0.0.0")?
       .set_default("server.port", 10001)?
+      .set_default("cache.push_concurrency", 1)?
       .set_default(
         "cache.compression.algo",
         NarCompressionAlgo::default().as_str(),
