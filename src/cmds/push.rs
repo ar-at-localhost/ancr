@@ -1,6 +1,10 @@
+use http_body_util::BodyExt;
+use std::collections::HashSet;
+use tracing::error;
+
 use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use futures::TryFutureExt;
+use futures::{StreamExt, TryFutureExt, stream};
 
 use axum::{
   body::Body,
@@ -16,8 +20,8 @@ use hyper_util::{
 use crate::{
   cfg::Cfg,
   cli::PushArgs,
-  cmds::base::Cmd,
-  server::base::SrvInfo,
+  cmds::base::{Cmd, UploadStatus},
+  server::base::{SrvHashes, SrvInfo},
   store::{
     base::{NarCompression, store_path_parts},
     nar::Nar,
@@ -28,6 +32,7 @@ use crate::{
 pub struct PushCmd {
   alias: String,
   args: PushArgs,
+  concurrency: usize,
   compression: NarCompression,
   client: Client<HttpConnector, Body>,
   port: u16,
@@ -64,8 +69,30 @@ impl PushCmd {
     Ok(status)
   }
 
-  async fn push(&self, upstream: &str, path: &str, info: &NarInfo) -> Result<()> {
+  async fn push(
+    &self,
+    upstream_hashes: &HashSet<String>,
+    upstream: &str,
+    path: &str,
+    info: &NarInfo,
+  ) -> Result<UploadStatus> {
+    let (_, h) =
+      store_path_parts(path.to_string(), String::new()).context("Invalid store path.")?;
+
+    if upstream_hashes.contains(&h) {
+      return Ok(UploadStatus::Exists);
+    }
+
+    let name = info
+      .name
+      .as_deref()
+      .context("Invalid narinfo, name is missing!")?;
+
     let narinfo = STANDARD.encode(info.to_str()?);
+
+    if !self.lock(upstream, info).await? {
+      return Ok(UploadStatus::Exists);
+    }
 
     let nar = Nar::resolve(
       path.to_string(),
@@ -73,40 +100,20 @@ impl PushCmd {
       Some(self.store.clone()),
     )?;
 
-    let (status, path) = if self.lock(upstream, info).await? {
-      self
-        .client
-        .request(
-          Request::builder()
-            .method(Method::POST)
-            .uri(format!("{upstream}/push"))
-            .header(
-              "x-ancr-name",
-              HeaderValue::from_str(info.name.clone().unwrap().as_str()).unwrap(),
-            )
-            .header("x-ancr-nar-info", HeaderValue::from_str(&narinfo).unwrap())
-            .body(Body::from_stream(nar.stream().unwrap()))
-            .unwrap(),
-        )
-        .err_into::<anyhow::Error>()
-        .and_then(|r| async move {
-          let status = r.status();
+    let req = Request::builder()
+      .method(Method::POST)
+      .uri(format!("{upstream}/push"))
+      .header("x-ancr-name", HeaderValue::from_str(name)?)
+      .header("x-ancr-nar-info", HeaderValue::from_str(&narinfo)?)
+      .body(Body::from_stream(nar.stream().context("no nar stream!")?))?;
 
-          if status.is_success() {
-            return Ok(("+", path));
-          } else if status == StatusCode::CONFLICT {
-            return Ok(("~", path));
-          }
+    let status = self.client.request(req).await?.status();
 
-          anyhow::bail!("Error upload {path} (Status: {status}).")
-        })
-        .await?
-    } else {
-      ("~", path)
-    };
-
-    println!("{status} {path}");
-    Ok(())
+    match status {
+      s if s.is_success() => Ok(UploadStatus::Uploaded),
+      StatusCode::CONFLICT => Ok(UploadStatus::Exists),
+      s => anyhow::bail!("Upload of {path} failed (status: {s})"),
+    }
   }
 
   async fn resolve_upstream(&self, server: String) -> Result<(String, SrvInfo), anyhow::Error> {
@@ -128,6 +135,37 @@ impl PushCmd {
     let info = SrvInfo::fetch(self.client.clone(), addr.clone()).await?;
     Ok((addr, info))
   }
+
+  async fn upstream_hashes(&self, server: String) -> Result<HashSet<String>, anyhow::Error> {
+    let hashes: SrvHashes = self
+      .client
+      .request(
+        Request::builder()
+          .uri(format!("{server}/list"))
+          .body(Body::empty())?,
+      )
+      .err_into::<anyhow::Error>()
+      .and_then(|r| async move {
+        let status = r.status();
+
+        if !status.is_success() {
+          anyhow::bail!("Unable to reach server, it may be temporarily down.");
+        }
+
+        Ok::<_, anyhow::Error>(r.into_body())
+      })
+      .and_then(|b| async move {
+        let bytes = b.collect().await?.to_bytes();
+        Ok::<_, anyhow::Error>(serde_json::from_slice(&bytes)?)
+      })
+      .map_err(|e| {
+        error!(server, "Fetching list: {e}");
+        e
+      })
+      .await?;
+
+    Ok(hashes.hashes)
+  }
 }
 
 impl Cmd for PushCmd {
@@ -137,6 +175,7 @@ impl Cmd for PushCmd {
     PushCmd {
       alias: cfg.p2p.alias,
       args,
+      concurrency: cfg.cache.push_concurrency,
       compression: cfg.cache.compression.clone(),
       client: Client::builder(TokioExecutor::new()).build_http(),
       port: cfg.server.port,
@@ -169,12 +208,47 @@ impl Cmd for PushCmd {
     )?;
 
     let upstream = upstream.as_str();
+    let upstream_hashes = self.upstream_hashes(upstream.to_string()).await?;
+    let mut targets = info.refs.clone();
+    targets.push((path, info));
 
-    for (p, n) in &info.refs {
-      self.push(upstream, p.as_str(), n).await?;
+    let mut results = stream::iter(targets.iter())
+      .map(|(path, info)| async {
+        (
+          path.clone(),
+          self
+            .push(&upstream_hashes, upstream, path, info)
+            .await
+            .unwrap_or(UploadStatus::Failed),
+        )
+      })
+      .buffer_unordered(self.concurrency);
+
+    let (mut failed, mut skipped, mut uploaded) = (0, 0, 0);
+    while let Some((path, status)) = results.next().await {
+      let sign = match status {
+        UploadStatus::Failed => {
+          failed += 1;
+          '*'
+        }
+        UploadStatus::Exists => {
+          skipped += 1;
+          '-'
+        }
+        UploadStatus::Uploaded => {
+          uploaded += 1;
+          '+'
+        }
+      };
+
+      println!("{sign} {path}");
     }
 
-    self.push(upstream, &path, &info).await?;
+    println!(
+      "[DONE]  Uploaded: {}  Errors:  {}  Already Upstream (Skipped):  {}",
+      uploaded, failed, skipped
+    );
+
     Ok(self)
   }
 }
