@@ -198,7 +198,9 @@ impl Cmd for PushCmd {
     let (upstream, info) = self.resolve_upstream(server).await?;
 
     println!("Pushing to {}", upstream);
-    let (_, hash) = store_path_parts(path.clone(), "".to_string()).unwrap();
+    let (_, hash) = store_path_parts(path.clone(), "".to_string())
+      .context("Error parsing path {path}")
+      .unwrap();
 
     let info = NarInfo::resolve(
       hash,
