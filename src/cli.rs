@@ -27,13 +27,13 @@ pub struct PushArgs {
   /// Push path to the server
   pub path: String,
 
+  /// Do not push path dependencies recursively
+  #[arg(short = 'R', long)]
+  pub nonrecursive: Option<bool>,
+
   /// Server name
   #[arg(short, long)]
   pub server: Option<String>,
-
-  #[arg(short, long)]
-  /// Do not push path dependencies recursively
-  pub nonrecursive: Option<bool>,
 }
 
 #[derive(Args, Clone, Debug)]
