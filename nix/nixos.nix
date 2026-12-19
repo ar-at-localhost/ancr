@@ -138,12 +138,14 @@ in {
       script = ''
         path="${autoPush.defaultPath}"
         [[ -L "$path" ]] && path="$(readlink -f -- "$path")"
-        ${ancr} "$path"
+        ${ancr} "$path" || true
 
         ${lib.optionalString autoPush.gcroots ''
           while IFS= read -r -d "" root; do
             if path="$(readlink -f "$root")" && [ -n "$path" ]; then
-              ${ancr} "$path"
+              case "$path" in
+                /nix/store/*) ${ancr} "$path" || true ;;
+              esac
             fi
           done < <(find /nix/var/nix/gcroots -type l -print0)
         ''}
