@@ -197,7 +197,7 @@ impl Cmd for PushCmd {
 
     let (upstream, info) = self.resolve_upstream(server).await?;
 
-    println!("Pushing to {}", upstream);
+    println!("Pushing {} to {}", path, upstream);
     let (_, hash) = store_path_parts(path.clone(), "".to_string())
       .context(format!("Error parsing path {path}"))
       .unwrap();
