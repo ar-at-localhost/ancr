@@ -199,7 +199,7 @@ impl Cmd for PushCmd {
 
     println!("Pushing to {}", upstream);
     let (_, hash) = store_path_parts(path.clone(), "".to_string())
-      .context("Error parsing path {path}")
+      .context(format!("Error parsing path {path}"))
       .unwrap();
 
     let info = NarInfo::resolve(
