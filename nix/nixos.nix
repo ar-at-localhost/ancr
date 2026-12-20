@@ -53,6 +53,7 @@ in {
 
       enable = mkEnableOption "ancr Auto push cache.";
       gcroots = mkEnableOption "Push all gcroots";
+      buildDeps = mkEnableOption "Push build deps as well";
 
       package = mkOption {
         description = ''
@@ -114,7 +115,12 @@ in {
       enable = cfg.autoPush.enable;
       pkg = cfg.autoPush.package;
       server = cfg.autoPush.server;
-      ancr' = "${pkg}/bin/ancr push";
+      inherit (cfg.autoPush) buildDeps;
+      ancr' = "${pkg}/bin/ancr push${
+        if buildDeps
+        then " -I true"
+        else ""
+      }";
       ancr =
         if server == null
         then ancr'

@@ -91,6 +91,7 @@
             autoPush = {
               enable = true;
               defaultPath = "${cowsay}";
+              buildDeps = true;
             };
 
             config.p2p.alias = "m1";
