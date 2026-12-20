@@ -1,4 +1,10 @@
-use std::{collections::HashMap, fs, path::Path, thread};
+use std::{
+  collections::HashMap,
+  fs,
+  path::{Path, PathBuf},
+  thread,
+  time::{SystemTime, UNIX_EPOCH},
+};
 
 use anyhow::{Context, Result, bail};
 use futures::{StreamExt, stream};
@@ -70,6 +76,7 @@ Compression: {cname}
 NarHash: {}
 NarSize: {}
 References: {}
+RegistrationTime: {}
 Deriver: {}
 {}",
       self.path.clone().unwrap(),
@@ -77,6 +84,7 @@ Deriver: {}
       self.nar_hash,
       self.nar_size,
       self.references.join(" "),
+      self.registration_time,
       self
         .deriver
         .clone()
@@ -89,8 +97,12 @@ Deriver: {}
     ))
   }
 
-  pub fn from_str(info: String) -> Result<NarInfo> {
+  pub fn from_str(info: String, registration_time: Option<u64>) -> Result<NarInfo> {
     let lines = info.split("\n");
+    let rt = SystemTime::now()
+      .duration_since(UNIX_EPOCH)
+      .unwrap_or_default()
+      .as_secs();
 
     let mut info = NarInfo {
       ca: None,
@@ -99,7 +111,7 @@ Deriver: {}
       nar_hash: "".to_string(),
       nar_size: 0,
       references: Vec::new(),
-      registration_time: 0,
+      registration_time: registration_time.unwrap_or(rt),
       signatures: Vec::new(),
       store_dir: "/nix/store".to_string(),
       ultimate: false,
@@ -125,7 +137,13 @@ Deriver: {}
         "Deriver" => info.deriver = Some(value.to_string()),
         "NarHash" => info.nar_hash = value.to_string(),
         "NarSize" => info.nar_size = value.parse().ok().unwrap_or(0),
-        "References" => info.references.push(value.to_string()),
+        "References" => info.references.extend(
+          value
+            .split_whitespace()
+            .map(String::from)
+            .collect::<Vec<String>>(),
+        ),
+        "RegistrationTime" => info.registration_time = value.parse::<u64>().unwrap_or(rt),
         "Sig" => info.signatures.push(value.to_string()),
         "URL" => info.url = Some(value.to_string()),
         _ => {}
@@ -133,6 +151,18 @@ Deriver: {}
     }
 
     Ok(info)
+  }
+
+  pub async fn from_file(path: PathBuf) -> Result<NarInfo, anyhow::Error> {
+    let content = tokio::fs::read_to_string(&path).await?;
+    let mtime = tokio::fs::metadata(path)
+      .await?
+      .modified()?
+      .duration_since(UNIX_EPOCH)
+      .unwrap_or_default()
+      .as_secs();
+
+    Self::from_str(content, Some(mtime))
   }
 
   pub async fn resolve(
@@ -287,6 +317,23 @@ Deriver: {}
     Ok(entry)
   }
 
+  pub async fn resolve_nar_path(path: PathBuf) -> Result<(String, NarInfo), anyhow::Error> {
+    let narinfo = NarInfo::from_file(path).await?;
+    let url = narinfo.url.clone().unwrap_or_default();
+    anyhow::ensure!(!url.is_empty(), "Narinfo is missing NAR URL");
+    Ok((url, narinfo))
+  }
+
+  // pub async fn resolve_nar_path_stripped(path: PathBuf) -> Result<String, anyhow::Error> {
+  //   let (url, narinfo) = Self::resolve_nar_path(path).await?;
+  //   let mut url = url.strip_prefix("/store/nar/").unwrap_or(url.as_str());
+  //   url = url
+  //     .strip_suffix(narinfo.compression.unwrap_or_default().ext())
+  //     .unwrap_or(url);
+  //   url = url.strip_suffix(".nar").unwrap_or(url);
+  //   Ok(url.to_string())
+  // }
+
   pub fn write(&self) {
     let info = self.clone();
 
@@ -321,6 +368,13 @@ Deriver: {}
     self.hash = Some(hash);
     self.name = Some(name);
     self.path = Some(path);
+
+    if self.registration_time == 0 {
+      self.registration_time = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    }
 
     self
   }

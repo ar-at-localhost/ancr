@@ -53,6 +53,36 @@ pub struct SrvHashes {
   pub hashes: HashSet<String>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CleanupListPayload {
+  pub path: String,
+  pub paths_older_than: String,
+  pub recursive: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CleanupListResult {
+  pub targets: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CleanupPayload {
+  pub paths: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum CleanupResultStatus {
+  Done,
+  Failed,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CleanupResult {
+  pub path: String,
+  pub status: CleanupResultStatus,
+  pub err: Option<String>,
+}
+
 pub fn get_header<'a>(headers: &'a HeaderMap, k: &str) -> Result<&'a str, StatusCode> {
   headers
     .get(k)

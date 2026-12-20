@@ -41,12 +41,45 @@
 
   builtConfig = toml.generate fileName finalConfig;
 in {
-  options.services.ancr = {
+  options.services.ancr = let
+    packageOpt = mkOption {
+      description = ''
+        `ancr` package override
+        *Note*: Package must provide /bin/ancr - this is intentional constraint.
+      '';
+      default = pkg;
+      type = types.package;
+    };
+
+    serverOpt = mkOption {
+      description = "Target server (defaults to localhost)";
+      type = types.nullOr types.str;
+      default = null;
+    };
+  in {
     enable = mkEnableOption "ancr Nix cache for homelabs.";
+
+    autoCleanup = {
+      enable = mkEnableOption "Auto cleanup store";
+      package = packageOpt;
+      server = serverOpt;
+
+      olderThan = mkOption {
+        default = "90days";
+        description = ''
+          Delete paths older than the specified duration.
+          Uses humantime format, e.g. 90days.
+        '';
+        type = lib.types.str;
+      };
+    };
 
     autoPush = {
       enable = mkEnableOption "ancr Auto push cache.";
       buildDeps = mkEnableOption "Push build deps as well";
+      gcroots = mkEnableOption "Push all gcroots";
+      package = packageOpt;
+      server = serverOpt;
 
       defaultPath = mkOption {
         default = "/run/current-system";
@@ -64,23 +97,6 @@ in {
           in the shape described above.
         '';
         type = types.either types.str types.package;
-      };
-
-      gcroots = mkEnableOption "Push all gcroots";
-
-      package = mkOption {
-        description = ''
-          `ancr` package override
-          *Note*: Package must provide /bin/ancr - this is intentional constraint.
-        '';
-        default = pkg;
-        type = types.package;
-      };
-
-      server = mkOption {
-        description = "Target server (defaults to localhost)";
-        type = types.nullOr types.str;
-        default = null;
       };
     };
 
@@ -107,82 +123,116 @@ in {
     networking.firewall.allowedTCPPorts = [finalConfig.p2p.port finalConfig.server.port];
     networking.firewall.allowedUDPPorts = [5353];
 
-    systemd.services.ancr = let
-      dep = "network-online.target";
-    in {
-      wantedBy = mkDefault ["multi-user.target"];
-      wants = mkDefault [dep];
-      after = mkDefault [dep];
-      restartTriggers = [builtConfig];
-      path = [config.nix.package];
+    systemd = {
+      services = {
+        ancr = let
+          dep = "network-online.target";
+        in {
+          wantedBy = mkDefault ["multi-user.target"];
+          wants = mkDefault [dep];
+          after = mkDefault [dep];
+          restartTriggers = [builtConfig];
+          path = [config.nix.package];
 
-      serviceConfig = {
-        ExecStart = "${pkg}/bin/ancr";
-        Restart = "on-failure";
-        RestartSec = "5s";
-        Type = "simple";
+          serviceConfig = {
+            ExecStart = "${pkg}/bin/ancr";
+            Restart = "on-failure";
+            RestartSec = "5s";
+            Type = "simple";
+          };
+        };
+
+        ancr-auto-cleanup = let
+          enable = cfg.autoCleanup.enable;
+          pkg = cfg.autoCleanup.package;
+          server = cfg.autoCleanup.server;
+          inherit (cfg.autoCleanup) olderThan;
+          ancr' = "${pkg}/bin/ancr cleanup --yes true";
+          ancr =
+            if server == null
+            then ancr'
+            else "${ancr'} --server ${escapeShellArg server}";
+          deps = ["network-online.target" "ancr.service"] ++ (lib.optionals cfg.autoPush.enable ["ancr-auto-push.service"]);
+        in {
+          after = mkDefault deps;
+          path = [config.nix.package];
+          wantedBy = mkIf enable (mkDefault ["multi-user.target"]);
+          wants = mkDefault deps;
+
+          serviceConfig = {
+            CpuWeight = mkDefault 10;
+            IOSchedulingClass = mkDefault "idle";
+            IOWeight = mkDefault 10;
+            Nice = mkDefault 19;
+            Type = "exec";
+          };
+
+          script = ''
+            ${ancr} -O ${escapeShellArg olderThan}
+          '';
+        };
+
+        ancr-auto-push = let
+          enable = cfg.autoPush.enable;
+          pkg = cfg.autoPush.package;
+          server = cfg.autoPush.server;
+          inherit (cfg.autoPush) buildDeps extraPaths;
+          ancr' = "${pkg}/bin/ancr push${
+            if buildDeps
+            then " -I true"
+            else ""
+          }";
+          ancr =
+            if server == null
+            then ancr'
+            else "${ancr'} --server ${server}";
+          deps = ["network-online.target" "ancr.service"];
+          inherit (cfg) autoPush;
+        in {
+          after = mkDefault deps;
+          path = [config.nix.package];
+          wantedBy = mkIf enable (mkDefault ["multi-user.target"]);
+          wants = mkDefault deps;
+
+          serviceConfig = {
+            CpuWeight = mkDefault 10;
+            IOSchedulingClass = mkDefault "idle";
+            IOWeight = mkDefault 10;
+            Nice = mkDefault 19;
+            Type = "exec";
+          };
+
+          script = ''
+            path="${autoPush.defaultPath}"
+            [[ -L "$path" ]] && path="$(readlink -f -- "$path")"
+            ${ancr} "$path" || true
+
+            push_paths() {
+              while IFS= read -r -d "$1" root; do
+                [[ -z "$root" ]] && continue;
+                if path="$(readlink -f -- "$root")" && [ -n "$path" ]; then
+                  case "$path" in
+                    /nix/store/*) ${ancr} "$path" || true ;;
+                  esac
+                fi
+              done
+            }
+
+            ${lib.optionalString autoPush.gcroots ''
+              push_paths "" < <(find /nix/var/nix/gcroots -type l -print0)
+            ''}
+
+            extra_paths=""
+            ${
+              if (builtins.isString extraPaths)
+              then "extra_paths=${escapeShellArg extraPaths}"
+              else "extra_paths=\"$(${getExe extraPaths})\" || exit"
+            }
+
+            push_paths $'\n' <<< "$extra_paths"
+          '';
+        };
       };
-    };
-
-    systemd.services.ancr-auto-push = let
-      enable = cfg.autoPush.enable;
-      pkg = cfg.autoPush.package;
-      server = cfg.autoPush.server;
-      inherit (cfg.autoPush) buildDeps extraPaths;
-      ancr' = "${pkg}/bin/ancr push${
-        if buildDeps
-        then " -I true"
-        else ""
-      }";
-      ancr =
-        if server == null
-        then ancr'
-        else "${ancr'} --server ${server}";
-      deps = ["network-online.target" "ancr.service"];
-      inherit (cfg) autoPush;
-    in {
-      after = mkDefault deps;
-      path = [config.nix.package];
-      wantedBy = mkIf enable (mkDefault ["multi-user.target"]);
-      wants = mkDefault deps;
-
-      serviceConfig = {
-        CpuWeight = mkDefault 10;
-        IOSchedulingClass = mkDefault "idle";
-        IOWeight = mkDefault 10;
-        Nice = mkDefault 19;
-        Type = "exec";
-      };
-
-      script = ''
-        path="${autoPush.defaultPath}"
-        [[ -L "$path" ]] && path="$(readlink -f -- "$path")"
-        ${ancr} "$path" || true
-
-        push_paths() {
-          while IFS= read -r -d "$1" root; do
-            [[ -z "$root" ]] && continue;
-            if path="$(readlink -f -- "$root")" && [ -n "$path" ]; then
-              case "$path" in
-                /nix/store/*) ${ancr} "$path" || true ;;
-              esac
-            fi
-          done
-        }
-
-        ${lib.optionalString autoPush.gcroots ''
-          push_paths "" < <(find /nix/var/nix/gcroots -type l -print0)
-        ''}
-
-        extra_paths=""
-        ${
-          if (builtins.isString extraPaths)
-          then "extra_paths=${escapeShellArg extraPaths}"
-          else "extra_paths=\"$(${getExe extraPaths})\" || exit"
-        }
-
-        push_paths $'\n' <<< "$extra_paths"
-      '';
     };
 
     assertions = [
