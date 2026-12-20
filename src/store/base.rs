@@ -89,6 +89,10 @@ pub fn valid_name(n: &str) -> bool {
       .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'=' | b'+'))
 }
 
+// pub fn valid_hash(hash: &str) -> bool {
+//   hash.len() == 32 && hash.bytes().all(|b| NIX32.contains(&b))
+// }
+
 pub fn store_path_parts(path: String, ext: String) -> Option<(String, String)> {
   let p = path.as_str();
 

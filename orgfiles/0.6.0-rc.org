@@ -19,7 +19,7 @@
   per line. When unset, no extra paths are added. Combine resolved paths with
   the default path and gcroots. `--deps` also applies to these paths.
 
-* TODO Add garbage collection :ancr:cmds:gc:
+* [#A] PROG: Add garbage collection :ancr:cmds:gc:
   SCHEDULED: <2026-12-20 Sun> DEADLINE: <2026-12-21 Mon>
   *Long name*: cleanup
   *Short name*: c
@@ -30,9 +30,9 @@
   | --recursive           | -r     | B     | false      | N         | Delete paths recursively.             |
   | --path                | -P     | S     |            | N         | Delete given path                     |
   | --paths-older-than    | -O     | S     | 90days     | N         | Delete paths older then given span.   |
-  | --paths-not-in-store  | -S     | S     |            | N         | Delete paths not found in give store. |
+  | --yes                 | -Y     | S     |            | N         | Do not confirm, assume Yes            |
   *Notes*:
-  - ~-P~, ~O~ and ~-S~ are mutually exclusive and exactly one of these is *Required*.
+  - ~-P~ and ~O~ are mutually exclusive and exactly one of these is *Required*.
     - If none is specified, ~-O~ will be used with value ~90days~.
   - ~-s~ follows server format as of rest of the application.
   - ~-r~ applies only on path inputs.

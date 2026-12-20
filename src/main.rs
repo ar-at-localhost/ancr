@@ -14,7 +14,7 @@ use tracing::{Instrument, info_span};
 
 use crate::{
   cli::{Cli, Commands},
-  cmds::{base::Cmd, list_servers::ListServersCmd, push::PushCmd},
+  cmds::{base::Cmd, cleanup::CleanupCmd, list_servers::ListServersCmd, push::PushCmd},
   p2p::{P2P, PeerRegistry},
   server::Srv,
   store::init,
@@ -40,6 +40,11 @@ async fn main() -> Result<()> {
 
   match &args.command {
     Some(command) => match command {
+      Commands::Cleanup(args) => {
+        let a = args.clone();
+        let cmd = CleanupCmd::create(cfg, a);
+        let _ = cmd.run().await?;
+      }
       Commands::Push(args) => {
         let a = args.clone();
         let cmd = PushCmd::create(cfg, a);

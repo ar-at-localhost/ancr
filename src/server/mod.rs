@@ -1,4 +1,5 @@
 pub mod base;
+mod cleanup;
 mod info;
 mod list;
 mod push;
@@ -9,6 +10,8 @@ use crate::{
   p2p::PeerRegistry,
   server::{
     base::SrvState,
+    cleanup::cleanup,
+    cleanup::cleanup_list,
     info::get_server_info,
     list::list_hashes,
     push::{acquire_path, push_path},
@@ -62,6 +65,8 @@ impl Srv {
       .unwrap();
 
     let app = Router::new()
+      .route("/cleanup", post(cleanup))
+      .route("/cleanup-list", post(cleanup_list))
       .route("/info", get(get_server_info))
       .route("/list", get(list_hashes))
       .route("/lock", post(acquire_path))
