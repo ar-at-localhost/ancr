@@ -59,7 +59,8 @@ pub async fn push_path(
     .and_then(|v| STANDARD.decode(v).map_err(|_| StatusCode::BAD_REQUEST))
     .and_then(|v| String::from_utf8(v).map_err(|_| StatusCode::BAD_REQUEST))?;
 
-  let narinfo = NarInfo::from_str(narinfo_content.clone()).map_err(|_| StatusCode::BAD_REQUEST)?;
+  let narinfo =
+    NarInfo::from_str(narinfo_content.clone(), None).map_err(|_| StatusCode::BAD_REQUEST)?;
   let narinfo_path = Path::new(&srv.store).join(format!("{hash}.narinfo"));
   let ext = narinfo.compression.unwrap().ext();
   let nar_path = Path::new(&srv.store)

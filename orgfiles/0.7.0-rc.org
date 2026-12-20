@@ -1,0 +1,16 @@
+#+title+: ANCR 0.7.0 Release Candidate
+#+author+: Ahmad Raza <pro.se.ahmad.raza.1@gmail.com>
+#+filetags+: :anrcr:0.7.0-rc:
+
+* TODO [#C] Add garbage collection -S flag :ancr:cmds:gc:
+  SCHEDULED: <2027-01-01 Fri> DEADLINE: <2027-01-03 Sun> 
+  *Long name*: cleanup
+  *Short name*: c
+  *Description*: Cleanup cache store
+  *Flags*:
+  | Long                  | Short  | Type  | Default  | Required  | Info                                   |
+  | --paths-not-in-store  | -S     | S     |          | N         | Cleanup paths not found in give store  |
+
+* TODO Release ANCR 0.7.0 :ancr:
+  SCHEDULED: <2027-01-15 Fri> DEADLINE: <2027-01-15 Fri>
+

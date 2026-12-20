@@ -20,8 +20,8 @@ use hyper_util::{
 use crate::{
   cfg::Cfg,
   cli::PushArgs,
-  cmds::base::{Cmd, UploadStatus},
-  server::base::{SrvHashes, SrvInfo},
+  cmds::base::{Cmd, UploadStatus, resolve_upstream},
+  server::base::SrvHashes,
   store::{
     base::{NarCompression, store_path_parts},
     nar::Nar,
@@ -116,26 +116,6 @@ impl PushCmd {
     }
   }
 
-  async fn resolve_upstream(&self, server: String) -> Result<(String, SrvInfo), anyhow::Error> {
-    let info_result = SrvInfo::fetch(self.client.clone(), server.clone());
-    if let Ok(info) = info_result.await {
-      return Ok((server, info));
-    }
-
-    let port = self.port;
-    let info = SrvInfo::fetch(self.client.clone(), format!("http://localhost:{port}")).await?;
-
-    let peer = info
-      .peers
-      .iter()
-      .find(|p| p.alias == server.clone())
-      .context("Unable to reach any server.")?;
-
-    let addr = format!("http://{}", peer.addr);
-    let info = SrvInfo::fetch(self.client.clone(), addr.clone()).await?;
-    Ok((addr, info))
-  }
-
   async fn upstream_hashes(&self, server: String) -> Result<HashSet<String>, anyhow::Error> {
     let hashes: SrvHashes = self
       .client
@@ -184,18 +164,16 @@ impl Cmd for PushCmd {
   }
 
   async fn run(&self) -> Result<&Self> {
-    let alias = self.alias.clone();
     let path = self.args.path.clone();
     let port = self.port;
-    let local = format!("http://localhost:{port}");
 
-    let mut server = self.args.server.clone().unwrap_or(local.clone());
-
-    if server == alias {
-      server = local;
-    };
-
-    let (upstream, info) = self.resolve_upstream(server).await?;
+    let (upstream, info) = resolve_upstream(
+      &self.client,
+      self.alias.clone(),
+      self.args.server.clone(),
+      port,
+    )
+    .await?;
 
     println!("Pushing {} to {}", path, upstream);
     let (_, hash) = store_path_parts(path.clone(), "".to_string())
