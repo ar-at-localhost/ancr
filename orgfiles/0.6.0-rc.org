@@ -2,11 +2,22 @@
 #+author+: Ahmad Raza <pro.se.ahmad.raza.1@gmail.com>
 #+filetags+: :anrcr:0.6.0-rc:
 
-* [#A] TODO: Add support for pushing build deps :ancr:cmds:push:
+* [#A] PROG: Add support for pushing build deps :ancr:cmds:push:
   SCHEDULED: <2026-12-19 Sat> DEADLINE: <2026-12-20 Sun>
   *Flag Name*: ~--include-build-deps~
   *Short Name*: ~-I~
   *Description*: Include build deps of path to be pushed.
+
+* [#A] TODO: Allow pushing extra paths via ~autoPush.extraPaths~ :ancr:cmds:push:nix:
+  SCHEDULED: <2026-12-20 Sun> DEADLINE: <2026-12-20 Sun>
+  Allow the Nix module to specify extra paths to be pushed by the auto-push
+  service. This addresses cases where not every build dependency should be
+  pushed, but some extra paths still need to be included.
+  *Type*: ~types.nullOr (types.either types.str types.package)~ (default: ~null~)
+  *Notes*: A string is treated as a list of paths separated by newlines or
+  whitespace. A package must provide an executable that prints one store path
+  per line. When unset, no extra paths are added. Combine resolved paths with
+  the default path and gcroots. `--deps` also applies to these paths.
 
 * TODO Add garbage collection :ancr:cmds:gc:
   SCHEDULED: <2026-12-20 Sun> DEADLINE: <2026-12-21 Mon>
