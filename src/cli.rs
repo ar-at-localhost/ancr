@@ -27,6 +27,10 @@ pub struct PushArgs {
   /// Push path to the server
   pub path: String,
 
+  #[arg(short = 'I', long)]
+  /// Do not push path dependencies recursively
+  pub deps: Option<bool>,
+
   /// Do not push path dependencies recursively
   #[arg(short = 'R', long)]
   pub nonrecursive: Option<bool>,

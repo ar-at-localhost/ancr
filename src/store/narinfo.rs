@@ -1,16 +1,12 @@
-use std::{
-  collections::HashMap,
-  fs::{self, read_dir},
-  path::Path,
-  process::Command,
-  thread,
-};
+use std::{collections::HashMap, fs, path::Path, thread};
 
 use anyhow::{Context, Result, bail};
+use futures::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
 use serde_json::from_str;
+use tokio::fs::read_dir;
 
-use crate::store::base::{NarCompressionAlgo, store_path_parts};
+use crate::store::base::{NarCompressionAlgo, get_build_deps, store_path_parts};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ContentAddress {
@@ -139,23 +135,29 @@ Deriver: {}
     Ok(info)
   }
 
-  pub fn resolve(
+  pub async fn resolve(
     hash: String,
     compression: Option<NarCompressionAlgo>,
     local_store: Option<String>,
     recursive: bool,
+    include_build_deps: bool,
   ) -> Result<NarInfo> {
     let pf = format!("{hash}-");
-    let name = read_dir("/nix/store")?
-      .flatten()
-      .find_map(|x| {
-        let n = x.file_name().into_string().ok()?;
-        n.starts_with(&pf).then_some(n)
-      })
-      .context("No matching path found!")?;
+    let mut dir = read_dir("/nix/store").await?;
+    let mut name = None;
 
+    while let Some(e) = dir.next_entry().await? {
+      if let Ok(f) = e.file_name().into_string()
+        && f.starts_with(&pf)
+      {
+        name = Some(f);
+        break;
+      }
+    }
+
+    let name = name.context("No matching path found!")?;
     let path = format!("/nix/store/{name}");
-    let mut cmd = Command::new("nix");
+    let mut cmd = tokio::process::Command::new("nix");
 
     cmd
       .arg("path-info")
@@ -171,12 +173,13 @@ Deriver: {}
     let output = cmd
       .arg(path.as_str())
       .output()
+      .await
       .context("failed to spawn 'nix'")?;
 
     if !output.status.success() {
       bail!(
         "Error obtaining path info: {}",
-        String::from_utf8(output.stderr).unwrap_or("(UNKNOWN ERROR)".to_string())
+        String::from_utf8_lossy(&output.stderr).trim()
       );
     }
 
@@ -190,7 +193,7 @@ Deriver: {}
       .with_context(|| format!("{hash} is not valid in local Nix store."))?;
 
     entry.fill(
-      path,
+      path.clone(),
       name.clone(),
       hash.clone(),
       compression.clone(),
@@ -215,6 +218,70 @@ Deriver: {}
           (path, v)
         })
         .collect();
+    }
+
+    if include_build_deps {
+      let mut drvs: Vec<String> = entry
+        .refs
+        .iter()
+        .filter_map(|i| {
+          if i.0.ends_with(".drv") {
+            Some(i.0.clone())
+          } else {
+            None
+          }
+        })
+        .collect();
+
+      if entry
+        .deriver
+        .as_deref()
+        .is_some_and(|v| v != "unknown-deriver")
+      {
+        drvs.push(format!("/nix/store/{}", entry.deriver.clone().unwrap()));
+      }
+
+      let mut stream = stream::iter(drvs)
+        .map(|drv| async move { get_build_deps(drv.to_string()).await })
+        // TODO: Manage concurrency
+        .buffer_unordered(4);
+
+      while let Some(next) = stream.next().await {
+        let next = match next {
+          Ok(n) => n,
+          Err(_) => {
+            continue;
+          }
+        };
+
+        let infos: Vec<(String, NarInfo)> = next
+          .iter()
+          .filter_map(|r| {
+            let mut info = entry.clone();
+            let (name, hash) = store_path_parts(r.to_string(), String::new())
+              .unwrap_or((String::new(), String::new()));
+
+            if hash.is_empty() {
+              return None;
+            }
+
+            info.refs = Vec::new();
+            info.fill(
+              r.to_string(),
+              name,
+              hash,
+              compression.clone(),
+              local_store.clone(),
+            );
+
+            Some((r.to_string(), info))
+          })
+          .collect::<Vec<(String, NarInfo)>>();
+
+        entry.refs.extend(infos);
+      }
+
+      entry.refs.extend(Vec::new());
     }
 
     Ok(entry)

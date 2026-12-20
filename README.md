@@ -5,10 +5,13 @@ binary cache over the LAN.
 
 > [!IMPORTANT]
 > **ancr** is an experimental project I started to get my hands dirty with Rust while still building
-> something useful. It isn't generated using an LLM, and legitimate AI usage is limited to research
-> only. The project is also in its early stages. Therefore, you should expect rapid and potentially
-> breaking changes, and not everything will be optimal. If you would like to contribute, feel free
-> to open a PR.
+> something useful. It isn't generated using an LLM. The project is also in its early stages.
+> Therefore, you should expect rapid and potentially breaking changes, and not everything will be
+> optimal. If you would like to contribute, feel free to open a PR.
+---
+> [!NOTE]
+> Legitimate AI usage is limited to research, documentation, and tests (Rust and Nix). AI agents may
+> not fix production bugs, implement features, or refactor application code.
 
 ## Features
 

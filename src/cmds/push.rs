@@ -207,7 +207,9 @@ impl Cmd for PushCmd {
       Some(info.compression.algo),
       Some(info.store),
       !(self.args.nonrecursive.unwrap_or(false)),
-    )?;
+      self.args.deps.unwrap_or(false),
+    )
+    .await?;
 
     let upstream = upstream.as_str();
     let upstream_hashes = self.upstream_hashes(upstream.to_string()).await?;

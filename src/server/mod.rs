@@ -55,7 +55,6 @@ impl Srv {
   }
 
   pub async fn run(&self) -> Result<(), std::io::Error> {
-    let handle_store_state = self.state.clone();
     let state = self.state.clone();
 
     let listener = tokio::net::TcpListener::bind(state.address.clone())
@@ -69,7 +68,7 @@ impl Srv {
       .route("/push", post(push_path))
       .nest_service(
         "/store",
-        ServeDir::new(state.store.clone()).fallback(handle_store.with_state(handle_store_state)),
+        ServeDir::new(&state.store).fallback(handle_store.with_state(self.state.clone())),
       )
       .layer(ServiceBuilder::new().layer(TraceLayer::new_for_http()))
       .with_state(self.state.clone());

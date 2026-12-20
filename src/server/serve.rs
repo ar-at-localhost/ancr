@@ -53,7 +53,9 @@ pub async fn handle_store(
       Some(srv.compression.algo.clone()),
       Some(srv.store.clone()),
       false,
+      false,
     )
+    .await
     .map(|res| {
       if srv.write {
         res.write();

@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+
+use anyhow::Result;
 use async_compression::Level;
 use serde::{Deserialize, Serialize};
 
@@ -98,4 +101,27 @@ pub fn store_path_parts(path: String, ext: String) -> Option<(String, String)> {
   } else {
     None
   }
+}
+
+pub async fn get_build_deps(drv: String) -> Result<HashSet<String>> {
+  let _ = tokio::fs::try_exists(&drv).await?;
+
+  let out = tokio::process::Command::new("nix-store")
+    .args(["-q", "-R", "--include-outputs", drv.as_str()])
+    .output()
+    .await?;
+
+  anyhow::ensure!(
+    out.status.success(),
+    "`nix-store -qR --include-outputs {drv}` failed: {}",
+    String::from_utf8_lossy(&out.stderr)
+  );
+
+  Ok(
+    String::from_utf8(out.stdout)?
+      .lines()
+      .filter(|p| !p.is_empty() && !p.ends_with(".drv"))
+      .map(str::to_owned)
+      .collect(),
+  )
 }
