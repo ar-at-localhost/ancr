@@ -6,9 +6,9 @@
   p2pPort = 11001;
   srvPort = 11002;
   srvPortStr = toString srvPort;
-  inherit (pkgs) alejandra cowsay jq nerdfetch;
+  inherit (pkgs) alejandra bc cowsay jq nerdfetch tree;
   closure = pkgs.closureInfo {
-    rootPaths = [alejandra cowsay jq nerdfetch];
+    rootPaths = [alejandra bc cowsay jq nerdfetch tree];
   };
   debug = (builtins.getEnv "DEBUG") != "";
 
@@ -80,7 +80,7 @@
       in {
         machine-1 = mkMachine ({config, ...}: {
           environment = {
-            systemPackages = [cowsay];
+            systemPackages = [bc cowsay];
 
             variables = {
               COWSAY_PATH = "${cowsay}";
@@ -92,6 +92,10 @@
               enable = true;
               defaultPath = "${cowsay}";
               buildDeps = true;
+
+              extraPaths = pkgs.writeShellScriptBin "extra-paths" ''
+                echo "${bc}"
+              '';
             };
 
             config.p2p.alias = "m1";
@@ -123,13 +127,16 @@
 
         machine-3 = mkMachine ({config, ...}: {
           environment = {
-            systemPackages = [alejandra];
+            systemPackages = [alejandra tree];
           };
 
           services.ancr = {
             autoPush = {
               enable = true;
               defaultPath = "${alejandra}";
+              extraPaths = ''
+                ${tree}
+              '';
             };
 
             config.p2p.alias = "m3";
@@ -153,10 +160,12 @@
           print("(1)", machine_1.succeed("ancr ls"));
           print("(2)", machine_2.succeed("ancr ls --json true"));
           print("(3)", machine_3.succeed("ancr ls --json true"));
+          bc_path = machine_1.succeed("readlink -f $(which bc)").replace("/bin/bc", "").strip()
           cs_path = machine_1.succeed("readlink -f $(which cowsay)").replace("/bin/cowsay", "").strip()
           nf_path = machine_2.succeed("readlink -f $(which nerdfetch)").replace("/bin/nerdfetch", "").strip()
           af_path = machine_3.succeed("readlink -f $(which alejandra)").replace("/bin/alejandra", "").strip()
           jq_path = machine_3.succeed("readlink -f $(which jq)").replace("/bin/jq", "").strip()
+          tr_path = machine_3.succeed("readlink -f $(which tree)").replace("/bin/tree", "").strip()
 
           machine_1.wait_until_succeeds("journalctl -u ancr | grep 'Saved:' | grep -q cowsay", tout)
           ${script}
@@ -218,7 +227,9 @@ in {
         ## Auto Push
         # NARs pushed via autoPush from m2-2 to m-1 via server alias
         machine_3.wait_for_file(af_path.replace("/nix/store", "/var/lib/ancr/store/nar") + ".nar.xz", timeout = tout)
+        machine_3.wait_for_file(tr_path.replace("/nix/store", "/var/lib/ancr/store/nar") + ".nar.xz", timeout = tout)
         # NARs pushed via autoPush
+        machine_1.wait_for_file(bc_path.replace("/nix/store", "/var/lib/ancr/store/nar") + ".nar.xz", timeout = tout)
         machine_1.wait_for_file(jq_path.replace("/nix/store", "/var/lib/ancr/store/nar") + ".nar.xz", timeout = tout)
 
         ## Deduplication

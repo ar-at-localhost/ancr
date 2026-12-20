@@ -4,7 +4,7 @@
   pkgs,
   ...
 }: let
-  inherit (lib) mkDefault mkEnableOption mkIf mkOption types;
+  inherit (lib) escapeShellArg getExe mkDefault mkEnableOption mkIf mkOption types;
 
   pkg = pkgs.callPackage ./pkg.nix {};
   toml = pkgs.formats.toml {};
@@ -45,15 +45,28 @@ in {
     enable = mkEnableOption "ancr Nix cache for homelabs.";
 
     autoPush = {
+      enable = mkEnableOption "ancr Auto push cache.";
+      buildDeps = mkEnableOption "Push build deps as well";
+
       defaultPath = mkOption {
         default = "/run/current-system";
         description = "Path to be pushed by default.";
         type = types.nullOr types.str;
       };
 
-      enable = mkEnableOption "ancr Auto push cache.";
+      extraPaths = mkOption {
+        default = "";
+        description = ''
+          Additional paths to push
+
+          You can specify them as text, where each line is a store path.
+          You can also specify a package that, when executed, returns text
+          in the shape described above.
+        '';
+        type = types.either types.str types.package;
+      };
+
       gcroots = mkEnableOption "Push all gcroots";
-      buildDeps = mkEnableOption "Push build deps as well";
 
       package = mkOption {
         description = ''
@@ -115,7 +128,7 @@ in {
       enable = cfg.autoPush.enable;
       pkg = cfg.autoPush.package;
       server = cfg.autoPush.server;
-      inherit (cfg.autoPush) buildDeps;
+      inherit (cfg.autoPush) buildDeps extraPaths;
       ancr' = "${pkg}/bin/ancr push${
         if buildDeps
         then " -I true"
@@ -146,15 +159,29 @@ in {
         [[ -L "$path" ]] && path="$(readlink -f -- "$path")"
         ${ancr} "$path" || true
 
-        ${lib.optionalString autoPush.gcroots ''
-          while IFS= read -r -d "" root; do
-            if path="$(readlink -f "$root")" && [ -n "$path" ]; then
+        push_paths() {
+          while IFS= read -r -d "$1" root; do
+            [[ -z "$root" ]] && continue;
+            if path="$(readlink -f -- "$root")" && [ -n "$path" ]; then
               case "$path" in
                 /nix/store/*) ${ancr} "$path" || true ;;
               esac
             fi
-          done < <(find /nix/var/nix/gcroots -type l -print0)
+          done
+        }
+
+        ${lib.optionalString autoPush.gcroots ''
+          push_paths "" < <(find /nix/var/nix/gcroots -type l -print0)
         ''}
+
+        extra_paths=""
+        ${
+          if (builtins.isString extraPaths)
+          then "extra_paths=${escapeShellArg extraPaths}"
+          else "extra_paths=\"$(${getExe extraPaths})\" || exit"
+        }
+
+        push_paths $'\n' <<< "$extra_paths"
       '';
     };
 
