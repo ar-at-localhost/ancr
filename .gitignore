@@ -1,3 +1,4 @@
+.nixos-test-history
 config.toml
 target
 result*
