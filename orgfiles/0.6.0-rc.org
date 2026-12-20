@@ -8,7 +8,7 @@
   *Short Name*: ~-I~
   *Description*: Include build deps of path to be pushed.
 
-* [#A] TODO: Allow pushing extra paths via ~autoPush.extraPaths~ :ancr:cmds:push:nix:
+* [#A] PROG: Allow pushing extra paths via ~autoPush.extraPaths~ :ancr:cmds:push:nix:
   SCHEDULED: <2026-12-20 Sun> DEADLINE: <2026-12-20 Sun>
   Allow the Nix module to specify extra paths to be pushed by the auto-push
   service. This addresses cases where not every build dependency should be
