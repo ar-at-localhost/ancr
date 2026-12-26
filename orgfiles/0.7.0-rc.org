@@ -2,6 +2,10 @@
 #+author+: Ahmad Raza <pro.se.ahmad.raza.1@gmail.com>
 #+filetags+: :anrcr:0.7.0-rc:
 
+* TODO [#B] Add book :ancr:docs: 
+  Documentation needs to be added in form of *mkBook* book, deployed
+  on Github pages.
+
 * TODO [#C] Add garbage collection -S flag :ancr:cmds:gc:
   SCHEDULED: <2027-01-01 Fri> DEADLINE: <2027-01-03 Sun> 
   *Long name*: cleanup

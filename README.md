@@ -23,13 +23,14 @@ binary cache over the LAN.
   retaining a local copy.
 - ✅ Push local paths to any server in the fleet.
 - ✅ Automatically discover machines on the same LAN segment.
+- ✅ Clean up existing binaries (aka. garbage collection).
 
 ### Roadmap
 
-- [ ] Clean up existing binaries (aka. garbage collection).
 - [ ] Remote upstreams (aka. pull-through).
 - [ ] Optimizations
   - [ ] Compression threshold
+  - [ ] Fully async implementation
 
 ## Usage
 
