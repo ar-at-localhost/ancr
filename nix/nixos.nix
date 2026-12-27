@@ -56,6 +56,13 @@ in {
       type = types.nullOr types.str;
       default = null;
     };
+
+    scheduleOpt = mkOption {
+      description = "When to run the job (systemd calendar expression).";
+      default = "daily";
+      example = "weekly";
+      type = types.either types.str (types.listOf types.str);
+    };
   in {
     enable = mkEnableOption "ancr Nix cache for homelabs.";
 
@@ -63,6 +70,7 @@ in {
       enable = mkEnableOption "Auto cleanup store";
       package = packageOpt;
       server = serverOpt;
+      schedule = scheduleOpt;
 
       olderThan = mkOption {
         default = "90days";
@@ -80,6 +88,7 @@ in {
       gcroots = mkEnableOption "Push all gcroots";
       package = packageOpt;
       server = serverOpt;
+      schedule = scheduleOpt;
 
       defaultPath = mkOption {
         default = "/run/current-system";
@@ -153,7 +162,7 @@ in {
           enable = cfg.autoCleanup.enable;
           pkg = cfg.autoCleanup.package;
           server = cfg.autoCleanup.server;
-          inherit (cfg.autoCleanup) olderThan;
+          inherit (cfg.autoCleanup) olderThan schedule;
           ancr' = "${pkg}/bin/ancr cleanup --yes true";
           ancr =
             if server == null
@@ -163,7 +172,7 @@ in {
         in {
           after = mkDefault deps;
           path = [config.nix.package];
-          wantedBy = mkIf enable (mkDefault ["multi-user.target"]);
+          startAt = mkIf enable (mkDefault schedule);
           wants = mkDefault deps;
           inherit serviceConfig;
 
@@ -176,7 +185,7 @@ in {
           enable = cfg.autoPush.enable;
           pkg = cfg.autoPush.package;
           server = cfg.autoPush.server;
-          inherit (cfg.autoPush) buildDeps extraPaths;
+          inherit (cfg.autoPush) buildDeps extraPaths schedule;
           ancr' = "${pkg}/bin/ancr push${
             if buildDeps
             then " -I true"
@@ -191,7 +200,7 @@ in {
         in {
           after = mkDefault deps;
           path = [config.nix.package];
-          wantedBy = mkIf enable (mkDefault ["multi-user.target"]);
+          startAt = mkIf enable (mkDefault schedule);
           wants = mkDefault deps;
           inherit serviceConfig;
 
@@ -224,6 +233,22 @@ in {
 
             push_paths $'\n' <<< "$extra_paths"
           '';
+        };
+      };
+
+      timers = {
+        ancr-auto-cleanup = mkIf cfg.autoCleanup.enable {
+          timerConfig = {
+            OnBootSec = "0min";
+            Persistent = mkDefault true;
+          };
+        };
+
+        ancr-auto-push = mkIf cfg.autoPush.enable {
+          timerConfig = {
+            OnBootSec = "0min";
+            Persistent = mkDefault true;
+          };
         };
       };
     };
