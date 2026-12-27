@@ -34,6 +34,8 @@
       default = pkgs.callPackage ./nix/pkg.nix {};
     in {
       inherit default;
+      docs = pkgs.callPackage ./nix/docs.nix {inherit (pkg) version;};
+      docs-options = pkgs.callPackage ./nix/options-doc.nix {};
 
       docker = pkgs.dockerTools.buildLayeredImage {
         inherit (pkg) name;
@@ -58,7 +60,7 @@
         ...
       }: {
         default = pkgs.mkShell {
-          packages = with pkgs; [alejandra cargo clippy rust-analyzer rustc rustfmt];
+          packages = with pkgs; [alejandra cargo clippy mdbook rust-analyzer rustc rustfmt];
           shellHook = ''
             echo "> ${pkg.name}@${pkg.version}"
           '';

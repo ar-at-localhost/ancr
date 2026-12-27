@@ -1,0 +1,10 @@
+[book]
+title = "ancr"
+description = "A LAN binary cache for homelabs"
+language = "en"
+src = "docs"
+
+[output.html]
+site-url = "/ancr/"
+git-repository-url = "https://github.com/ar-at-localhost/ancr"
+edit-url-template = "https://github.com/ar-at-localhost/ancr/edit/main/docs/{path}"
