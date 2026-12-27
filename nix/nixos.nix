@@ -124,7 +124,14 @@ in {
     networking.firewall.allowedUDPPorts = [5353];
 
     systemd = {
-      services = {
+      services = let
+        serviceConfig = {
+          IOSchedulingClass = mkDefault "idle";
+          IOWeight = mkDefault 10;
+          Nice = mkDefault 19;
+          Type = "exec";
+        };
+      in {
         ancr = let
           dep = "network-online.target";
         in {
@@ -158,14 +165,7 @@ in {
           path = [config.nix.package];
           wantedBy = mkIf enable (mkDefault ["multi-user.target"]);
           wants = mkDefault deps;
-
-          serviceConfig = {
-            CpuWeight = mkDefault 10;
-            IOSchedulingClass = mkDefault "idle";
-            IOWeight = mkDefault 10;
-            Nice = mkDefault 19;
-            Type = "exec";
-          };
+          inherit serviceConfig;
 
           script = ''
             ${ancr} -O ${escapeShellArg olderThan}
@@ -193,14 +193,7 @@ in {
           path = [config.nix.package];
           wantedBy = mkIf enable (mkDefault ["multi-user.target"]);
           wants = mkDefault deps;
-
-          serviceConfig = {
-            CpuWeight = mkDefault 10;
-            IOSchedulingClass = mkDefault "idle";
-            IOWeight = mkDefault 10;
-            Nice = mkDefault 19;
-            Type = "exec";
-          };
+          inherit serviceConfig;
 
           script = ''
             path="${autoPush.defaultPath}"
