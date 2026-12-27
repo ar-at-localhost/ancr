@@ -1,7 +1,9 @@
-# ancr
+# **ancr**
 
 A binary cache server designed for your homelab. It enables your fleet of NixOS machines to share a
 binary cache over the LAN.
+
+[READ THE DOCS HERE](https://ar-at-localhost.github.io/ancr).
 
 > [!IMPORTANT]
 > **ancr** is an experimental project I started to get my hands dirty with Rust while still building
@@ -28,6 +30,9 @@ binary cache over the LAN.
 ### Roadmap
 
 - [ ] Remote upstreams (aka. pull-through).
+- [ ] Support additional NAR compression algorithms:
+  - [ ] zstd
+  - [ ] gzip
 - [ ] Optimizations
   - [ ] Compression threshold
   - [ ] Fully async implementation
