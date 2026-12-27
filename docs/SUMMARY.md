@@ -22,10 +22,10 @@
 # Reference
 
 - [NixOS module options](reference/nixos-module-options.md)
-- [Configuration file]()
-- [CLI commands]()
-- [Cache files and HTTP interface]()
+- [Configuration file](reference/configuration-file.md)
+- [CLI commands](reference/cli-commands.md)
+- [Cache files and HTTP interface](reference/cache-files-and-http-interface.md)
 
 # Operations
 
-- [Security and network exposure]()
+- [Security and network exposure](operations/security-and-network-exposure.md)

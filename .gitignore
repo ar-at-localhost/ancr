@@ -1,4 +1,6 @@
+.direnv/
 .nixos-test-history
+.pre-commit-config.yaml
 config.toml
 target
 result*

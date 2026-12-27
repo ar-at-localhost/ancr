@@ -159,10 +159,8 @@ in {
         };
 
         ancr-auto-cleanup = let
-          enable = cfg.autoCleanup.enable;
+          inherit (cfg.autoCleanup) enable olderThan schedule server;
           pkg = cfg.autoCleanup.package;
-          server = cfg.autoCleanup.server;
-          inherit (cfg.autoCleanup) olderThan schedule;
           ancr' = "${pkg}/bin/ancr cleanup --yes true";
           ancr =
             if server == null
@@ -182,10 +180,8 @@ in {
         };
 
         ancr-auto-push = let
-          enable = cfg.autoPush.enable;
+          inherit (cfg.autoPush) buildDeps enable extraPaths schedule server;
           pkg = cfg.autoPush.package;
-          server = cfg.autoPush.server;
-          inherit (cfg.autoPush) buildDeps extraPaths schedule;
           ancr' = "${pkg}/bin/ancr push${
             if buildDeps
             then " -I true"
