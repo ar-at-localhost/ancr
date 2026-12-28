@@ -9,7 +9,7 @@ in
   pkgs.rustPlatform.buildRustPackage {
     inherit (package) version;
     pname = package.name;
-    cargoHash = "sha256-OSvbtadkBIB6z02GkZHPtTUnQ4IllzOcD+Mk2wGHn+I=";
+    cargoHash = "sha256-K9ZM/87DwYNv8QqNGTFNwCVS1IAcXdVx8IHdak3sV7c=";
 
     meta = {
       description = "A Nix binary cache for homelabs.";
