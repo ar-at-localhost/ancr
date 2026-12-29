@@ -2,6 +2,20 @@
 #+author+: Ahmad Raza <pro.se.ahmad.raza.1@gmail.com>
 #+filetags+: :anrcr:0.7.0-rc:
 
+
+* TODO [#A] Add upstream (pull-through) support :ancr:upstreams:
+  DEADLINE: <2027-01-15 Fri> SCHEDULED: <2027-01-05 Tue>
+  Allow ancr to pull NARs from upstream binary caches without requiring clients
+  to configure those caches separately.
+
+  This avoids duplicate downloads by pulling and storing NARs on write-enabled
+  instances.
+
+** Configuration
+   ~upstream.servers.[].url~: Upstream URL
+   ~upstream.servers.[].priority~: Upstream priority
+   ~upstream.trusted_keys~: A set of trusted keys used to verify signatures
+
 * TODO [#B] Add book :ancr:docs: 
   Documentation needs to be added in form of *mkBook* book, deployed
   on Github pages.
