@@ -125,7 +125,7 @@ in {
     nix.settings = let
       sub = "http://localhost:${toString finalConfig.server.port}/store"; # always use localhost
     in {
-      extra-substituters = [sub];
+      extra-substituters = ["${sub}?trusted=true"];
       trusted-substituters = [sub];
     };
 
